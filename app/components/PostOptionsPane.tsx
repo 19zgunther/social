@@ -394,6 +394,7 @@ export default function PostOptionsPane({
       ariaLabel="Post options"
       title="Post"
       panelClassName="h-[80dvh] max-w-md bg-bg shadow-xl"
+      enableEdgeSwipeClose
     >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y px-4 py-4">
         {hasImages ? (

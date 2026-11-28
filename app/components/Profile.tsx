@@ -15,7 +15,7 @@ import UserProfileImage from "@/app/components/UserProfileImage";
 import CachedImage from "@/app/components/utils/CachedImage";
 import BackButton from "@/app/components/utils/BackButton";
 import CreatePostButton from "@/app/components/CreatePostButton";
-import { Button, IconButton } from "@/app/ui-components";
+import { Button, IconButton, cn } from "@/app/ui-components";
 import { PostSection } from "@/app/components/PostSection";
 import PostOptionsPane from "@/app/components/PostOptionsPane";
 import ProfileFriendsTab from "@/app/components/ProfileFriendsTab";
@@ -36,7 +36,12 @@ import {
   ThreadItem,
   UserProfileResponse,
 } from "@/app/types/interfaces";
+import {
+  DONT_SWIPE_TABS_CLASSNAME,
+  useEdgeSwipeDismiss,
+} from "@/app/components/utils/useTabNavigation";
 import { useStateCached } from "./useStateCached";
+
 type ProfileProps = {
   userId: string;
   username: string;
@@ -178,6 +183,96 @@ function ProfilePictureRow({
       </div>
     </div>
   )
+}
+
+/** Full-screen post detail over the profile grid; edge-swipe reveals the grid underneath. */
+function SelectedPostOverlay({
+  post,
+  currentUserId,
+  onBack,
+  onDelete,
+  confirmedDelete,
+  statusMessage,
+  showOptions,
+  onOpenOptions,
+  onCloseOptions,
+  onViewUserProfile,
+  onPostUpdated,
+  swipeBackOverrideRef,
+  canDelete,
+}: {
+  post: PostItem;
+  currentUserId: string;
+  onBack: () => void;
+  onDelete?: () => void;
+  confirmedDelete?: boolean;
+  statusMessage?: string;
+  showOptions: boolean;
+  onOpenOptions: () => void;
+  onCloseOptions: () => void;
+  onViewUserProfile?: (userId: string) => void;
+  onPostUpdated: (updated: {
+    id: string;
+    data?: PostItem["data"];
+    text?: string;
+    like_count?: number;
+    is_liked_by_viewer?: boolean;
+  }) => void;
+  swipeBackOverrideRef: MutableRefObject<(() => void) | null>;
+  canDelete: boolean;
+}) {
+  const edgeSwipe = useEdgeSwipeDismiss({
+    onDismiss: onBack,
+    enabled: !showOptions,
+  });
+
+  return (
+    <div
+      className={cn(
+        DONT_SWIPE_TABS_CLASSNAME,
+        "absolute inset-0 z-20 flex min-h-0 w-full flex-col bg-bg",
+      )}
+      style={edgeSwipe.style}
+      onTouchStart={edgeSwipe.onTouchStart}
+      onTouchMove={edgeSwipe.onTouchMove}
+      onTouchEnd={edgeSwipe.onTouchEnd}
+      onTouchCancel={edgeSwipe.onTouchCancel}
+    >
+      <div className="flex items-center justify-between border-b border-border px-3 py-2">
+        <BackButton onBack={onBack} />
+        {canDelete && onDelete ? (
+          <button
+            type="button"
+            onClick={() => { onDelete(); }}
+            className="rounded-full flex gap-2 px-3 py-1 text-xs hover:text-foreground"
+            style={{ color: confirmedDelete ? "red" : undefined }}
+          >
+            <DeleteIcon className="h-4 w-4" /> {confirmedDelete && "Confirm Delete"}
+          </button>
+        ) : null}
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y">
+        <PostSection
+          post={post}
+          currentUserId={currentUserId}
+          showComments
+          onOpenPostOptions={() => onOpenOptions()}
+          onViewUserProfile={onViewUserProfile}
+          onPostUpdated={onPostUpdated}
+        />
+      </div>
+      {statusMessage ? <p className="px-3 py-2 text-xs text-muted">{statusMessage}</p> : null}
+      {showOptions ? (
+        <PostOptionsPane
+          post={post}
+          onBack={onCloseOptions}
+          currentUserId={currentUserId}
+          onViewUserProfile={onViewUserProfile}
+          swipeBackOverrideRef={swipeBackOverrideRef}
+        />
+      ) : null}
+    </div>
+  );
 }
 
 function ProfilePostsSection({
@@ -429,6 +524,10 @@ function Profile({
     setShowSelectedPostOptions(false);
   }, []);
 
+  const onCloseSelectedPost = useCallback(() => {
+    setSelectedPostId(null);
+  }, []);
+
   const onDeleteSelectedPost = async () => {
     if (!selectedPost) {
       return;
@@ -459,154 +558,142 @@ function Profile({
     }
   };
 
-  if (selectedPost) {
-    return (
-      <div className="flex h-full min-h-0 w-full flex-col bg-bg">
-        <div className="flex items-center justify-between border-b border-border px-3 py-2">
-          <BackButton onBack={() => setSelectedPostId(null)} />
-          <button
-            type="button"
-            onClick={() => { void onDeleteSelectedPost(); }}
-            className="rounded-full flex gap-2 px-3 py-1 text-xs hover:text-foreground"
-            style={{ color: confirmedDeletePost ? "red" : undefined }}
+  return (
+    <div className="relative h-full min-h-0 w-full">
+      <div
+        className={cn(
+          "flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain touch-pan-y bg-bg",
+          selectedPost && "pointer-events-none overflow-hidden",
+        )}
+        aria-hidden={selectedPost ? true : undefined}
+      >
+        <ProfilePictureEditor
+          isOpen={isProfilePictureEditorOpen}
+          onClose={() => setIsProfilePictureEditorOpen(false)}
+          onSaved={(nextProfileImageId, nextProfileImageUrl) => {
+            setLocalProfileImageId(nextProfileImageId);
+            setLocalProfileImageUrl(nextProfileImageUrl);
+            onProfileImageUpdated(nextProfileImageId, nextProfileImageUrl);
+            setStatusMessage(nextProfileImageUrl ? "Profile image updated." : "Profile image removed.");
+          }}
+        />
+
+        <ProfilePictureRow
+          profileUserId={userId}
+          isCurrentUsers={true}
+          localProfileImageUrl={localProfileImageUrl}
+          localProfileImageId={localProfileImageId}
+          username={username}
+          email={email}
+          onOpenSettings={onOpenSettings}
+          setIsProfilePictureEditorOpen={setIsProfilePictureEditorOpen}
+        />
+
+        <section className="border-none border-border px-3 py-2.5">
+          <div
+            role="tablist"
+            aria-label="Profile sections"
+            className="relative flex w-full rounded-full bg-surface border-border border-2 p-1"
           >
-            <DeleteIcon className="h-4 w-4" /> {confirmedDeletePost && "Confirm Delete"}
-          </button>
-        </div>
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y">
-          <PostSection
-            post={selectedPost}
-            currentUserId={userId}
-            showComments
-            onOpenPostOptions={() => setShowSelectedPostOptions(true)}
-            onPostUpdated={(updated) => {
-              if (!selectedPost) {
-                return;
-              }
-              setPosts((previousPosts) =>
-                previousPosts.map((post) => {
-                  if (post.id !== updated.id) {
-                    return post;
-                  }
-                  return {
-                    ...post,
-                    ...(updated.data !== undefined ? { data: updated.data } : {}),
-                    ...(updated.text !== undefined ? { text: updated.text } : {}),
-                    ...(updated.like_count !== undefined ? { like_count: updated.like_count } : {}),
-                    ...(updated.is_liked_by_viewer !== undefined
-                      ? { is_liked_by_viewer: updated.is_liked_by_viewer }
-                      : {}),
-                  };
-                }),
+            <div
+              aria-hidden
+              className="absolute inset-y-1 left-1 rounded-full bg-accent transition-transform duration-200 ease-out"
+              style={{
+                width: `calc((100% - 0.5rem) / ${PROFILE_SUB_TABS.length})`,
+                transform: `translateX(${Math.max(activeSubTabIndex, 0) * 100}%)`,
+              }}
+            />
+            {PROFILE_SUB_TABS.map((tab) => {
+              const isActive = activeSubTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveSubTab(tab.id)}
+                  className={`relative z-10 flex flex-1 items-center justify-center gap-1 rounded-full px-1 py-2.5 text-xs font-semibold transition-colors ${
+                    isActive ? "text-on-accent" : "text-muted hover:text-foreground"
+                  }`}
+                >
+                  {isActive ? <CheckIcon aria-hidden className="h-3 w-3 shrink-0" strokeWidth={2.75} /> : null}
+                  <span className="truncate">{tab.label}</span>
+                </button>
               );
-            }}
+            })}
+          </div>
+        </section>
+
+        <ProfileFriendsTab
+          userId={userId}
+          isActive={activeSubTab === "friends"}
+          onViewUserProfile={onViewUserProfile}
+          onAcceptedFriendsChange={onAcceptedFriendsChange}
+        />
+
+        {activeSubTab === "groups" ? (
+          <PostGroupsTab
+            isActive={activeSubTab === "groups"}
+            acceptedFriends={acceptedFriends}
+            isLoadingFriends={isLoadingFriendRows}
+            onGoToFriendsTab={() => setActiveSubTab("friends")}
           />
-        </div>
-        {statusMessage ? <p className="px-3 py-2 text-xs text-muted">{statusMessage}</p> : null}
-        {showSelectedPostOptions ? (
-          <PostOptionsPane
-            post={selectedPost}
-            onBack={onCloseSelectedPostOptions}
-            currentUserId={userId}
-            onViewUserProfile={onViewUserProfile}
-            swipeBackOverrideRef={swipeBackOverrideRef}
+        ) : activeSubTab === "emojis" ? (
+          <EmojiEditorTab isActive={activeSubTab === "emojis"} />
+        ) : activeSubTab === "games" ? (
+          <GamesTab isActive={activeSubTab === "games"} />
+        ) : activeSubTab === "posts" ? (
+          <ProfilePostsSection
+            posts={posts}
+            isLoadingPosts={isLoadingPosts}
+            hasMorePosts={hasMorePosts}
+            nextCursorPostId={nextCursorPostId}
+            isLoadingMorePosts={isLoadingMorePosts}
+            loadPosts={loadPosts}
+            setSelectedPostId={setSelectedPostId}
+            onOpenCreatePost={onOpenCreatePost}
           />
         ) : null}
+
+        {statusMessage && !selectedPost ? (
+          <p className="px-3 py-2 text-xs text-muted">{statusMessage}</p>
+        ) : null}
       </div>
-    );
-  }
 
-  return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain touch-pan-y bg-bg">
-      <ProfilePictureEditor
-        isOpen={isProfilePictureEditorOpen}
-        onClose={() => setIsProfilePictureEditorOpen(false)}
-        onSaved={(nextProfileImageId, nextProfileImageUrl) => {
-          setLocalProfileImageId(nextProfileImageId);
-          setLocalProfileImageUrl(nextProfileImageUrl);
-          onProfileImageUpdated(nextProfileImageId, nextProfileImageUrl);
-          setStatusMessage(nextProfileImageUrl ? "Profile image updated." : "Profile image removed.");
-        }}
-      />
-
-      <ProfilePictureRow
-        profileUserId={userId}
-        isCurrentUsers={true}
-        localProfileImageUrl={localProfileImageUrl}
-        localProfileImageId={localProfileImageId}
-        username={username}
-        email={email}
-        onOpenSettings={onOpenSettings}
-        setIsProfilePictureEditorOpen={setIsProfilePictureEditorOpen}
-      />
-
-      <section className="border-none border-border px-3 py-2.5">
-        <div
-          role="tablist"
-          aria-label="Profile sections"
-          className="relative flex w-full rounded-full bg-surface border-border border-2 p-1"
-        >
-          <div
-            aria-hidden
-            className="absolute inset-y-1 left-1 rounded-full bg-accent transition-transform duration-200 ease-out"
-            style={{
-              width: `calc((100% - 0.5rem) / ${PROFILE_SUB_TABS.length})`,
-              transform: `translateX(${Math.max(activeSubTabIndex, 0) * 100}%)`,
-            }}
-          />
-          {PROFILE_SUB_TABS.map((tab) => {
-            const isActive = activeSubTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setActiveSubTab(tab.id)}
-                className={`relative z-10 flex flex-1 items-center justify-center gap-1 rounded-full px-1 py-2.5 text-xs font-semibold transition-colors ${
-                  isActive ? "text-on-accent" : "text-muted hover:text-foreground"
-                }`}
-              >
-                {isActive ? <CheckIcon aria-hidden className="h-3 w-3 shrink-0" strokeWidth={2.75} /> : null}
-                <span className="truncate">{tab.label}</span>
-              </button>
+      {selectedPost ? (
+        <SelectedPostOverlay
+          post={selectedPost}
+          currentUserId={userId}
+          onBack={onCloseSelectedPost}
+          onDelete={() => { void onDeleteSelectedPost(); }}
+          confirmedDelete={confirmedDeletePost}
+          statusMessage={statusMessage}
+          showOptions={showSelectedPostOptions}
+          onOpenOptions={() => setShowSelectedPostOptions(true)}
+          onCloseOptions={onCloseSelectedPostOptions}
+          onViewUserProfile={onViewUserProfile}
+          swipeBackOverrideRef={swipeBackOverrideRef}
+          canDelete
+          onPostUpdated={(updated) => {
+            setPosts((previousPosts) =>
+              previousPosts.map((post) => {
+                if (post.id !== updated.id) {
+                  return post;
+                }
+                return {
+                  ...post,
+                  ...(updated.data !== undefined ? { data: updated.data } : {}),
+                  ...(updated.text !== undefined ? { text: updated.text } : {}),
+                  ...(updated.like_count !== undefined ? { like_count: updated.like_count } : {}),
+                  ...(updated.is_liked_by_viewer !== undefined
+                    ? { is_liked_by_viewer: updated.is_liked_by_viewer }
+                    : {}),
+                };
+              }),
             );
-          })}
-        </div>
-      </section>
-
-      <ProfileFriendsTab
-        userId={userId}
-        isActive={activeSubTab === "friends"}
-        onViewUserProfile={onViewUserProfile}
-        onAcceptedFriendsChange={onAcceptedFriendsChange}
-      />
-
-      {activeSubTab === "groups" ? (
-        <PostGroupsTab
-          isActive={activeSubTab === "groups"}
-          acceptedFriends={acceptedFriends}
-          isLoadingFriends={isLoadingFriendRows}
-          onGoToFriendsTab={() => setActiveSubTab("friends")}
-        />
-      ) : activeSubTab === "emojis" ? (
-        <EmojiEditorTab isActive={activeSubTab === "emojis"} />
-      ) : activeSubTab === "games" ? (
-        <GamesTab isActive={activeSubTab === "games"} />
-      ) : activeSubTab === "posts" ? (
-        <ProfilePostsSection
-          posts={posts}
-          isLoadingPosts={isLoadingPosts}
-          hasMorePosts={hasMorePosts}
-          nextCursorPostId={nextCursorPostId}
-          isLoadingMorePosts={isLoadingMorePosts}
-          loadPosts={loadPosts}
-          setSelectedPostId={setSelectedPostId}
-          onOpenCreatePost={onOpenCreatePost}
+          }}
         />
       ) : null}
-
-      {statusMessage ? <p className="px-3 py-2 text-xs text-muted">{statusMessage}</p> : null}
     </div>
   );
 }
@@ -689,6 +776,10 @@ function ProfileOtherUser({
 
   const onCloseSelectedPostOptions = useCallback(() => {
     setShowSelectedPostOptions(false);
+  }, []);
+
+  const onCloseSelectedPost = useCallback(() => {
+    setSelectedPostId(null);
   }, []);
 
   const loadProfile = async (cursorPostId?: string) => {
@@ -847,73 +938,6 @@ function ProfileOtherUser({
     );
   }
 
-  if (selectedPost) {
-    return (
-      <div
-        className="flex h-full min-h-0 w-full flex-col bg-bg"
-      >
-        <div className="flex items-center justify-between border-b border-border px-3 py-2">
-          <BackButton onBack={() => setSelectedPostId(null)} />
-          {selectedPost.viewer_can_delete ? (
-            <button
-              type="button"
-              onClick={() => {
-                void onDeleteSelectedPost();
-              }}
-              className="rounded-full flex gap-2 px-3 py-1 text-xs hover:text-foreground"
-              style={{ color: confirmedDeletePost ? "red" : undefined }}
-            >
-              <DeleteIcon className="h-4 w-4" /> {confirmedDeletePost && "Confirm Delete"}
-            </button>
-          ) : null}
-        </div>
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y">
-          <PostSection
-            post={selectedPost}
-            currentUserId={currentUserId}
-            showComments
-            onOpenPostOptions={() => setShowSelectedPostOptions(true)}
-            onViewUserProfile={onViewUserProfile}
-            onPostUpdated={(updated) => {
-              setProfileData((previous) => {
-                if (!previous) {
-                  return previous;
-                }
-                return {
-                  ...previous,
-                  posts: previous.posts.map((post) => {
-                    if (post.id !== updated.id) {
-                      return post;
-                    }
-                    return {
-                      ...post,
-                      ...(updated.data !== undefined ? { data: updated.data } : {}),
-                      ...(updated.text !== undefined ? { text: updated.text } : {}),
-                      ...(updated.like_count !== undefined ? { like_count: updated.like_count } : {}),
-                      ...(updated.is_liked_by_viewer !== undefined
-                        ? { is_liked_by_viewer: updated.is_liked_by_viewer }
-                        : {}),
-                    };
-                  }),
-                };
-              });
-            }}
-          />
-        </div>
-        {statusMessage ? <p className="px-3 py-2 text-xs text-muted">{statusMessage}</p> : null}
-        {showSelectedPostOptions ? (
-          <PostOptionsPane
-            post={selectedPost}
-            onBack={onCloseSelectedPostOptions}
-            currentUserId={currentUserId}
-            onViewUserProfile={onViewUserProfile}
-            swipeBackOverrideRef={swipeBackOverrideRef}
-          />
-        ) : null}
-      </div>
-    );
-  }
-
   if (isLoadingProfile || !profileData) {
     return (
       <div
@@ -936,8 +960,13 @@ function ProfileOtherUser({
   const botInfo = profileData.bot ?? null;
 
   return (
+    <div className="relative h-full min-h-0 w-full">
     <div
-      className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain touch-pan-y bg-bg"
+      className={cn(
+        "flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain touch-pan-y bg-bg",
+        selectedPost && "pointer-events-none overflow-hidden",
+      )}
+      aria-hidden={selectedPost ? true : undefined}
     >
       <div className="border-b border-border px-3 py-2">
         <BackButton onBack={onBack} />
@@ -1107,7 +1136,55 @@ function ProfileOtherUser({
         </>
       )}
 
-      {statusMessage ? <p className="px-3 py-2 text-xs text-muted">{statusMessage}</p> : null}
+      {statusMessage && !selectedPost ? (
+        <p className="px-3 py-2 text-xs text-muted">{statusMessage}</p>
+      ) : null}
+    </div>
+
+      {selectedPost ? (
+        <SelectedPostOverlay
+          post={selectedPost}
+          currentUserId={currentUserId}
+          onBack={onCloseSelectedPost}
+          onDelete={
+            selectedPost.viewer_can_delete
+              ? () => { void onDeleteSelectedPost(); }
+              : undefined
+          }
+          confirmedDelete={confirmedDeletePost}
+          statusMessage={statusMessage}
+          showOptions={showSelectedPostOptions}
+          onOpenOptions={() => setShowSelectedPostOptions(true)}
+          onCloseOptions={onCloseSelectedPostOptions}
+          onViewUserProfile={onViewUserProfile}
+          swipeBackOverrideRef={swipeBackOverrideRef}
+          canDelete={Boolean(selectedPost.viewer_can_delete)}
+          onPostUpdated={(updated) => {
+            setProfileData((previous) => {
+              if (!previous) {
+                return previous;
+              }
+              return {
+                ...previous,
+                posts: previous.posts.map((post) => {
+                  if (post.id !== updated.id) {
+                    return post;
+                  }
+                  return {
+                    ...post,
+                    ...(updated.data !== undefined ? { data: updated.data } : {}),
+                    ...(updated.text !== undefined ? { text: updated.text } : {}),
+                    ...(updated.like_count !== undefined ? { like_count: updated.like_count } : {}),
+                    ...(updated.is_liked_by_viewer !== undefined
+                      ? { is_liked_by_viewer: updated.is_liked_by_viewer }
+                      : {}),
+                  };
+                }),
+              };
+            });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

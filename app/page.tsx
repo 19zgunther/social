@@ -333,6 +333,7 @@ export default function Home() {
     neighbors: tabNeighbors,
     onEdgeBack: () => onBackRef.current(),
     onEdgeForward: () => onForwardRef.current(),
+    swipeBackOverrideRef,
   });
 
   const onViewUserProfile = useCallback((userId: string) => {

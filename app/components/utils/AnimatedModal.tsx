@@ -10,7 +10,10 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { CloseIcon } from "@/app/components/Icons";
-import { DONT_SWIPE_TABS_CLASSNAME } from "@/app/components/utils/useTabNavigation";
+import {
+  DONT_SWIPE_TABS_CLASSNAME,
+  useEdgeSwipeDismiss,
+} from "@/app/components/utils/useTabNavigation";
 import { IconButton, cn } from "@/app/ui-components";
 
 const ANIMATED_MODAL_CLOSE_MS = 200;
@@ -117,6 +120,8 @@ type AnimatedModalProps = {
   panelClassName?: string;
   /** Extra classes for the dimmed/blurred backdrop. */
   backdropClassName?: string;
+  /** Edge horizontal drag dismisses the modal (for portaled panes outside tab swipe). */
+  enableEdgeSwipeClose?: boolean;
 };
 
 export default function AnimatedModal({
@@ -133,6 +138,7 @@ export default function AnimatedModal({
   rootClassName = "z-[2200] px-3",
   panelClassName = "max-w-md bg-bg shadow-xl",
   backdropClassName,
+  enableEdgeSwipeClose = false,
 }: AnimatedModalProps) {
   const mounted = useSyncExternalStore(
     subscribeNoop,
@@ -144,6 +150,10 @@ export default function AnimatedModal({
     top: number;
     height: number;
   } | null>(null);
+  const edgeSwipe = useEdgeSwipeDismiss({
+    onDismiss: onClose,
+    enabled: enableEdgeSwipeClose && !closeDisabled && !isClosing,
+  });
 
   useEffect(() => {
     if (!isPresented || isClosing) {
@@ -207,6 +217,10 @@ export default function AnimatedModal({
   }
 
   const showHeader = !hideHeader && Boolean(title);
+  const backdropOpacity =
+    enableEdgeSwipeClose && edgeSwipe.progress > 0
+      ? Math.max(0, 1 - edgeSwipe.progress)
+      : undefined;
 
   return createPortal(
     <div
@@ -225,6 +239,10 @@ export default function AnimatedModal({
             }
           : undefined
       }
+      onTouchStart={enableEdgeSwipeClose ? edgeSwipe.onTouchStart : undefined}
+      onTouchMove={enableEdgeSwipeClose ? edgeSwipe.onTouchMove : undefined}
+      onTouchEnd={enableEdgeSwipeClose ? edgeSwipe.onTouchEnd : undefined}
+      onTouchCancel={enableEdgeSwipeClose ? edgeSwipe.onTouchCancel : undefined}
     >
       <div
         className={cn(
@@ -232,6 +250,7 @@ export default function AnimatedModal({
           "absolute inset-0 bg-black/45 backdrop-blur-md",
           backdropClassName,
         )}
+        style={backdropOpacity !== undefined ? { opacity: backdropOpacity } : undefined}
         onClick={closeDisabled ? undefined : () => onClose()}
         aria-hidden="true"
       />
@@ -246,6 +265,7 @@ export default function AnimatedModal({
           // Always win over caller max-heights so the keyboard-shrunk visual viewport can clamp the panel.
           "max-h-full",
         )}
+        style={enableEdgeSwipeClose ? edgeSwipe.style : undefined}
         onClick={(event) => event.stopPropagation()}
       >
         {showHeader ? (

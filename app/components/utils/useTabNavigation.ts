@@ -19,8 +19,8 @@ export const DONT_SWIPE_TABS_CLASSNAME = "dont-swipe-tabs";
 export const TAB_SLIDE_MS = 380;
 export const TAB_SLIDE_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-const EDGE_SWIPE_START_THRESHOLD = 1 / 3;
-const EDGE_SWIPE_FINISH_THRESHOLD = 0.45;
+export const EDGE_SWIPE_START_THRESHOLD = 1 / 3;
+export const EDGE_SWIPE_FINISH_THRESHOLD = 0.45;
 
 /** Horizontal order for slide direction. Nested tabs sit just after their parent. */
 const TAB_SLIDE_ORDER: Record<AppTab, number> = {
@@ -39,14 +39,15 @@ const TAB_SLIDE_ORDER: Record<AppTab, number> = {
 type SlideDirection = 1 | -1;
 
 /**
- * One motion model for cover, uncover, and edge-drag.
- * progress 0 = resting on `from` (uncover) / settled on `to` (cover).
- * progress 1 = `from` fully off-screen (uncover) / `to` fully off-screen (cover start).
+ * One motion model for cover, uncover, edge-drag, and nested override dismiss.
+ * progress 0 = resting on `from` (uncover/override) / settled on `to` (cover).
+ * progress 1 = `from` fully off-screen (uncover/override) / `to` fully off-screen (cover start).
+ * override: slides only the active tab (no neighbor peek), then runs swipeBackOverride.
  */
 type Motion = {
   from: AppTab;
   to: AppTab;
-  mode: "cover" | "uncover";
+  mode: "cover" | "uncover" | "override";
   direction: SlideDirection;
   progress: number;
   /** When true, transform uses CSS transition (programmatic or settle). */
@@ -88,6 +89,157 @@ export function useSwipeBackOverride(
 }
 
 /**
+ * Local left-edge horizontal dismiss (for overlays / portaled panes outside tab motion).
+ * Drag reveals whatever sits underneath the dismissible layer.
+ */
+export function useEdgeSwipeDismiss({
+  onDismiss,
+  enabled,
+}: {
+  onDismiss: () => void;
+  enabled: boolean;
+}) {
+  const [progress, setProgress] = useState(0);
+  const [animating, setAnimating] = useState(false);
+  const draggingRef = useRef(false);
+  const startXRef = useRef(0);
+  const widthRef = useRef(1);
+  const progressRef = useRef(0);
+  const settleTimeoutRef = useRef<number | null>(null);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  const clearSettleTimeout = useCallback(() => {
+    if (settleTimeoutRef.current !== null) {
+      window.clearTimeout(settleTimeoutRef.current);
+      settleTimeoutRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearSettleTimeout(), [clearSettleTimeout]);
+
+  useEffect(() => {
+    if (enabled) {
+      return;
+    }
+    draggingRef.current = false;
+    clearSettleTimeout();
+    // Keep off-screen settle if dismiss already completed; unmount should follow.
+    if (progressRef.current >= 1) {
+      return;
+    }
+    progressRef.current = 0;
+    setProgress(0);
+    setAnimating(false);
+  }, [clearSettleTimeout, enabled]);
+
+  const finish = useCallback(
+    (nextProgress: number) => {
+      if (!draggingRef.current) {
+        return;
+      }
+      draggingRef.current = false;
+      const complete = nextProgress >= EDGE_SWIPE_FINISH_THRESHOLD;
+      const target = complete ? 1 : 0;
+      progressRef.current = target;
+      setAnimating(true);
+      setProgress(target);
+      clearSettleTimeout();
+      settleTimeoutRef.current = window.setTimeout(() => {
+        settleTimeoutRef.current = null;
+        if (complete) {
+          // Leave the layer off-screen; caller unmounts — don't snap progress back to 0 first.
+          onDismissRef.current();
+          return;
+        }
+        setAnimating(false);
+        progressRef.current = 0;
+        setProgress(0);
+      }, TAB_SLIDE_MS);
+    },
+    [clearSettleTimeout],
+  );
+
+  const onTouchStart = useCallback(
+    (event: TouchEvent<HTMLElement>) => {
+      if (!enabled || animating) {
+        return;
+      }
+      const touch = event.touches[0];
+      if (!touch) {
+        return;
+      }
+      const rect = event.currentTarget.getBoundingClientRect();
+      const fromLeft = touch.clientX - rect.left;
+      if (fromLeft > rect.width * EDGE_SWIPE_START_THRESHOLD) {
+        return;
+      }
+      draggingRef.current = true;
+      startXRef.current = touch.clientX;
+      widthRef.current = Math.max(rect.width, 1);
+      progressRef.current = 0;
+      setAnimating(false);
+      setProgress(0);
+    },
+    [animating, enabled],
+  );
+
+  const onTouchMove = useCallback((event: TouchEvent<HTMLElement>) => {
+    if (!draggingRef.current) {
+      return;
+    }
+    const touch = event.touches[0];
+    if (!touch) {
+      return;
+    }
+    const raw = (touch.clientX - startXRef.current) / widthRef.current;
+    const next = raw <= 0 ? 0 : raw >= 1 ? 1 + (raw - 1) * 0.12 : raw;
+    progressRef.current = next;
+    setProgress(next);
+  }, []);
+
+  const onTouchEnd = useCallback(
+    (event: TouchEvent<HTMLElement>) => {
+      if (!draggingRef.current) {
+        return;
+      }
+      const touch = event.changedTouches[0];
+      const touchDL = touch ? touch.clientX - startXRef.current : 0;
+      finish(Math.max(0, Math.min(1, touchDL / widthRef.current)));
+    },
+    [finish],
+  );
+
+  const onTouchCancel = useCallback(() => {
+    if (!draggingRef.current) {
+      return;
+    }
+    finish(0);
+  }, [finish]);
+
+  const style: CSSProperties | undefined =
+    progress > 0
+      ? {
+          transform: `translate3d(${progress * 100}%, 0, 0)`,
+          transition: animating
+            ? `transform ${TAB_SLIDE_MS}ms ${TAB_SLIDE_EASING}`
+            : "none",
+          willChange: "transform",
+        }
+      : undefined;
+
+  return {
+    progress,
+    animating,
+    style,
+    onTouchStart,
+    onTouchMove,
+    onTouchEnd,
+    onTouchCancel,
+  };
+}
+
+/**
  * Unified tab motion: programmatic cover/uncover + edge-swipe, one progress value.
  */
 export function useTabNavigation({
@@ -96,12 +248,14 @@ export function useTabNavigation({
   neighbors,
   onEdgeBack,
   onEdgeForward,
+  swipeBackOverrideRef,
 }: {
   activeTab: AppTab;
   setActiveTab: Dispatch<SetStateAction<AppTab>>;
   neighbors: TabNeighbors;
   onEdgeBack: () => void;
   onEdgeForward?: () => void;
+  swipeBackOverrideRef?: MutableRefObject<(() => void) | null>;
 }) {
   const [motion, setMotion] = useState<Motion | null>(null);
 
@@ -112,6 +266,8 @@ export function useTabNavigation({
   const neighborsRef = useRef(neighbors);
   const onEdgeBackRef = useRef(onEdgeBack);
   const onEdgeForwardRef = useRef(onEdgeForward);
+  const swipeBackOverrideRefInternal = useRef(swipeBackOverrideRef);
+  swipeBackOverrideRefInternal.current = swipeBackOverrideRef;
 
   const swipeStartXRef = useRef(0);
   const draggingRef = useRef(false);
@@ -246,20 +402,38 @@ export function useTabNavigation({
       const w = parentRect.width;
       const { forward, back } = neighborsRef.current;
       const from = activeTabRef.current;
+      const hasOverride = Boolean(swipeBackOverrideRefInternal.current?.current);
 
-      if (back && fromLeft <= w * EDGE_SWIPE_START_THRESHOLD) {
-        draggingRef.current = true;
-        dragDirectionRef.current = 1;
-        swipeStartXRef.current = touch.clientX;
-        setMotion({
-          from,
-          to: back,
-          mode: "uncover",
-          direction: 1,
-          progress: 0,
-          animate: false,
-        });
-        return;
+      if (fromLeft <= w * EDGE_SWIPE_START_THRESHOLD) {
+        if (hasOverride) {
+          // Nested pane dismiss: slide only this tab, never peek a neighbor.
+          draggingRef.current = true;
+          dragDirectionRef.current = 1;
+          swipeStartXRef.current = touch.clientX;
+          setMotion({
+            from,
+            to: from,
+            mode: "override",
+            direction: 1,
+            progress: 0,
+            animate: false,
+          });
+          return;
+        }
+        if (back) {
+          draggingRef.current = true;
+          dragDirectionRef.current = 1;
+          swipeStartXRef.current = touch.clientX;
+          setMotion({
+            from,
+            to: back,
+            mode: "uncover",
+            direction: 1,
+            progress: 0,
+            animate: false,
+          });
+          return;
+        }
       }
 
       if (forward && onEdgeForwardRef.current && fromRight <= w * EDGE_SWIPE_START_THRESHOLD) {
@@ -305,8 +479,21 @@ export function useTabNavigation({
       }
 
       const complete = progress >= EDGE_SWIPE_FINISH_THRESHOLD;
-      const target = complete ? 1 : 0;
       draggingRef.current = false;
+
+      if (complete && current.mode === "override") {
+        // Slide only this tab off (no neighbor), then swap nested content and reset in place.
+        setMotion({ ...current, animate: true, progress: 1 });
+        clearTimeoutRef();
+        timeoutRef.current = window.setTimeout(() => {
+          timeoutRef.current = null;
+          onEdgeBackRef.current();
+          setMotion(null);
+        }, TAB_SLIDE_MS);
+        return;
+      }
+
+      const target = complete ? 1 : 0;
       setMotion({ ...current, animate: true, progress: target });
 
       clearTimeoutRef();
@@ -370,6 +557,19 @@ export function useTabNavigation({
           ? `transform ${TAB_SLIDE_MS}ms ${TAB_SLIDE_EASING}`
           : undefined;
         const offset = motion.direction * motion.progress * 100;
+
+        if (motion.mode === "override") {
+          if (tab === motion.from) {
+            return {
+              zIndex: 1000,
+              display: "block",
+              transform: `translate3d(${offset}%, 0, 0)`,
+              transition,
+              willChange: "transform",
+            };
+          }
+          return { display: "none" };
+        }
 
         if (motion.mode === "cover") {
           if (tab === motion.to) {
