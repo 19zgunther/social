@@ -893,6 +893,24 @@ button:hover .nav-rgb-icon:not(.nav-rgb-icon-active) {
   }
 }
 
+/* —— Tetris (dark retro) —— */
+.tetris-root {
+  color: #e2e8f0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+
+.tetris-root,
+.tetris-root * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
+}
+
 /* —— Tetris in-game controls —— */
 .tetris-ctrl {
   display: flex;
@@ -912,8 +930,10 @@ button:hover .nav-rgb-icon:not(.nav-rgb-icon-active) {
     3px 3px 0 #000,
     0 0 10px color-mix(in srgb, var(--tetris-ctrl-color, #22d3ee) 35%, transparent);
   user-select: none;
+  -webkit-user-select: none;
   touch-action: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
   transition: transform 60ms steps(1), box-shadow 60ms steps(1);
   animation: tetris-ctrl-pulse 1.6s steps(2) infinite;
 }
@@ -1002,8 +1022,10 @@ button:hover .nav-rgb-icon:not(.nav-rgb-icon-active) {
     3px 3px 0 #000,
     0 0 10px rgba(244, 114, 182, 0.4);
   user-select: none;
+  -webkit-user-select: none;
   touch-action: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
   animation: tetris-pause-pulse 1.8s steps(2) infinite;
 }
 

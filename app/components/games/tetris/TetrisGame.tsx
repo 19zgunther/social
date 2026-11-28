@@ -83,6 +83,7 @@ export default function TetrisGame({ onExit }: TetrisGameProps) {
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [playLayout, setPlayLayout] = useState<TetrisLayout | null>(null);
   const playLayoutRef = useRef<TetrisLayout | null>(null);
+  const touchControlsRef = useRef<HTMLDivElement | null>(null);
   const [dailyLimitReached, setDailyLimitReached] = useState(false);
   const [playRemainingLabel, setPlayRemainingLabel] = useState(() =>
     typeof window === "undefined" ? "30 min" : formatTetrisPlayRemaining(),
@@ -487,6 +488,18 @@ export default function TetrisGame({ onExit }: TetrisGameProps) {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  // Non-passive touchstart so iOS can't show the Copy/callout menu while holding DAS/soft-drop.
+  useEffect(() => {
+    if (screen !== "playing") return;
+    const root = touchControlsRef.current;
+    if (!root) return;
+    const blockCallout = (e: TouchEvent) => {
+      e.preventDefault();
+    };
+    root.addEventListener("touchstart", blockCallout, { passive: false });
+    return () => root.removeEventListener("touchstart", blockCallout);
+  }, [screen, playLayout]);
+
   const onControl = (action: string) => {
     if (screenRef.current !== "playing") return;
     const engine = engineRef.current;
@@ -558,13 +571,22 @@ export default function TetrisGame({ onExit }: TetrisGameProps) {
     screen === "title" || screen === "controls" || (screen === "highscores" && !gameOverInfo);
 
   return (
-    <div className="relative flex h-full w-full flex-col bg-[#0b1220]">
+    <div
+      className="tetris-root relative flex h-full w-full flex-col bg-[#0b1220] select-none"
+      style={{
+        userSelect: "none",
+        WebkitUserSelect: "none",
+        WebkitTouchCallout: "none",
+        WebkitTapHighlightColor: "transparent",
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
       {showTitleBackdrop ? (
         <TetrisBackdrop variant="menu" opacity={0.85} className="z-0" />
       ) : null}
       <canvas
         ref={canvasRef}
-        className={`pointer-events-none absolute inset-0 h-full w-full ${showTitleBackdrop ? "opacity-0" : ""}`}
+        className={`pointer-events-none absolute inset-0 h-full w-full select-none ${showTitleBackdrop ? "opacity-0" : ""}`}
       />
 
       {/* Safe-area exit on title */}
@@ -867,8 +889,14 @@ export default function TetrisGame({ onExit }: TetrisGameProps) {
       {/* Touch controls — sides of board + L/D/R directly under it */}
       {screen === "playing" && playLayout ? (
         <div
+          ref={touchControlsRef}
           className="pointer-events-none absolute inset-0 z-10 select-none [-webkit-touch-callout:none]"
-          style={{ touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
+          style={{
+            touchAction: "none",
+            userSelect: "none",
+            WebkitUserSelect: "none",
+            WebkitTouchCallout: "none",
+          }}
           onContextMenu={(e) => e.preventDefault()}
         >
           <div
