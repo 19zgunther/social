@@ -70,12 +70,14 @@ export async function POST(request: Request) {
       );
     }
     const isOwner = post.created_by === authResult.user_id;
-    if (!isPollClosed(poll) && !isOwner) {
+    const hasVoted = (poll.votes[authResult.user_id] ?? []).length > 0;
+    // Same gate as aggregate results: closed, author, or already voted.
+    if (!isPollClosed(poll) && !isOwner && !hasVoted) {
       return NextResponse.json(
         {
           error: {
-            code: "poll_not_closed",
-            message: "Voter lists are only available after the poll closes.",
+            code: "poll_voters_locked",
+            message: "Vote (or wait until the poll closes) to see who selected what.",
           },
         },
         { status: 400 },

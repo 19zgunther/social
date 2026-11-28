@@ -164,8 +164,8 @@ export default function PostOptionsPane({
   const imageIds = useMemo(() => buildImageIds(post), [post]);
   const poll = getPollViewerState(post.data);
   const tierList = getTierListViewerState(post.data);
-  const isPollOwner = Boolean(currentUserId && currentUserId === post.created_by);
-  const canViewPollVoters = Boolean(poll && (poll.is_closed || isPollOwner));
+  // Match aggregate results visibility: closed, author, or already voted.
+  const canViewPollVoters = Boolean(poll && poll.results !== null);
   const canViewTierListSubmissions = Boolean(tierList?.has_submitted);
 
   useEffect(() => {
@@ -339,9 +339,11 @@ export default function PostOptionsPane({
   const hasReactions = postReactions.length > 0 || commentReactionGroups.length > 0;
 
   const hasImages = imageIds.length > 0;
+  const hasPoll = Boolean(poll);
   const hasPollVotesSection = canViewPollVoters;
   const hasTierListSection = canViewTierListSubmissions;
-  const hasContent = hasImages || hasReactions || hasPollVotesSection || hasTierListSection;
+  const hasContent =
+    hasImages || hasReactions || hasPollVotesSection || hasTierListSection || hasPoll;
 
   const onDownloadImage = useCallback(async (imageId: string, index: number) => {
     if (downloadingImageId) {
@@ -444,58 +446,66 @@ export default function PostOptionsPane({
           </section>
         ) : null}
 
-        {hasPollVotesSection ? (
-          <section className={hasReactions || hasTierListSection ? "mb-4" : undefined}>
+        {hasPoll ? (
+          <section className={hasReactions || hasTierListSection || hasImages ? "mb-4" : undefined}>
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Poll votes</h2>
-            {isLoadingPollVoters ? (
-              <p className="text-sm text-muted">Loading voters...</p>
-            ) : null}
-            {pollVotersError ? (
-              <p className="text-sm text-muted">{pollVotersError}</p>
-            ) : null}
-            {!isLoadingPollVoters && !pollVotersError && pollVoterOptions ? (
-              <div className="flex flex-col gap-4">
-                {pollVoterOptions.map((option) => (
-                  <div key={option.option_id}>
-                    <h3 className="mb-2 text-sm font-medium text-foreground">{option.text}</h3>
-                    {option.voters.length === 0 ? (
-                      <p className="text-xs text-muted pl-4">No votes</p>
-                    ) : (
-                      <ul className="flex flex-col gap-2 pl-4">
-                        {option.voters.map((voter) => (
-                          <li
-                            key={`${option.option_id}-${voter.user_id}`}
-                            className="flex min-w-0 items-center gap-3"
-                          >
-                            <UserProfileImage
-                              userId={voter.user_id}
-                              sizePx={32}
-                              alt={`${voter.username} profile`}
-                              username={voter.username}
-                            />
-                            {onViewUserProfile ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onOpenUserProfile(voter.user_id);
-                                }}
-                                className="min-w-0 truncate text-sm font-medium text-foreground underline-offset-2 hover:underline"
+            {hasPollVotesSection ? (
+              <>
+                {isLoadingPollVoters ? (
+                  <p className="text-sm text-muted">Loading voters...</p>
+                ) : null}
+                {pollVotersError ? (
+                  <p className="text-sm text-muted">{pollVotersError}</p>
+                ) : null}
+                {!isLoadingPollVoters && !pollVotersError && pollVoterOptions ? (
+                  <div className="flex flex-col gap-4">
+                    {pollVoterOptions.map((option) => (
+                      <div key={option.option_id}>
+                        <h3 className="mb-2 text-sm font-medium text-foreground">{option.text}</h3>
+                        {option.voters.length === 0 ? (
+                          <p className="text-xs text-muted pl-4">No votes</p>
+                        ) : (
+                          <ul className="flex flex-col gap-2 pl-4">
+                            {option.voters.map((voter) => (
+                              <li
+                                key={`${option.option_id}-${voter.user_id}`}
+                                className="flex min-w-0 items-center gap-3"
                               >
-                                {voter.username}
-                              </button>
-                            ) : (
-                              <span className="min-w-0 truncate text-sm font-medium text-foreground">
-                                {voter.username}
-                              </span>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                                <UserProfileImage
+                                  userId={voter.user_id}
+                                  sizePx={32}
+                                  alt={`${voter.username} profile`}
+                                  username={voter.username}
+                                />
+                                {onViewUserProfile ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onOpenUserProfile(voter.user_id);
+                                    }}
+                                    className="min-w-0 truncate text-sm font-medium text-foreground underline-offset-2 hover:underline"
+                                  >
+                                    {voter.username}
+                                  </button>
+                                ) : (
+                                  <span className="min-w-0 truncate text-sm font-medium text-foreground">
+                                    {voter.username}
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            ) : null}
+                ) : null}
+              </>
+            ) : (
+              <p className="text-sm text-muted">
+                Vote on this poll to see who selected what.
+              </p>
+            )}
           </section>
         ) : null}
 
