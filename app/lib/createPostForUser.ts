@@ -3,6 +3,7 @@ import { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/app/lib/prisma";
 import { sendPushToUsers } from "@/app/lib/push_notifications";
 import { sanitizeNotificationText } from "@/app/lib/notification_text";
+import { notifyMentionedUsers } from "@/app/lib/mentionNotify";
 import { resolvePostAudience } from "@/app/lib/postVisibility";
 import { createMainBucketImageAccessGrantAsync } from "@/app/api/image_access_grant";
 import { uploadImageToMainBucket } from "@/app/api/server_file_storage_utils";
@@ -274,7 +275,19 @@ export async function createPostForUser(
   });
 
   const recipientUserIds = audience.viewerIds.filter((userId) => userId !== authorUserId);
-  if (recipientUserIds.length > 0) {
+  const audienceIdSet = new Set(audience.viewerIds);
+  const mentionedUserIds = post.text
+    ? await notifyMentionedUsers({
+        text: post.text,
+        actorUserId: authorUserId,
+        actorUsername: authorUsername,
+        allowedUserIds: audienceIdSet,
+        url: "/?tab=feed",
+      })
+    : [];
+  const mentionedSet = new Set(mentionedUserIds);
+  const nonMentionedRecipients = recipientUserIds.filter((userId) => !mentionedSet.has(userId));
+  if (nonMentionedRecipients.length > 0) {
     const hasVideo = Boolean(mediaItems?.some((item) => item.kind === "video"));
     const hasImageSlide = Boolean(mediaItems?.some((item) => item.kind === "image"));
     const previewText = getPostPushPreviewText(
@@ -285,7 +298,7 @@ export async function createPostForUser(
       Boolean(builtTierList),
     );
     void sendPushToUsers({
-      recipientUserIds,
+      recipientUserIds: nonMentionedRecipients,
       payload: {
         title: `${authorUsername} make a post`,
         body: previewText,

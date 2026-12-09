@@ -21,7 +21,7 @@ import {
   seedCoverImageGrant,
 } from "@/app/lib/postMedia";
 import { DONT_SWIPE_TABS_CLASSNAME } from "./utils/useTabNavigation";
-import { Button, IconButton, TextField } from "@/app/ui-components";
+import { Button, IconButton } from "@/app/ui-components";
 import { formatPostText } from "@/app/components/utils/formatPostText";
 import MentionComposer from "@/app/components/utils/MentionComposer";
 import { loadMentionFriendCandidates } from "@/app/lib/mentionFriendsClient";
@@ -1000,13 +1000,14 @@ function PostSectionComponent({
         {/** Post Text */}
         {isEditingPostText ? (
           <div className="space-y-2">
-            <TextField
+            <MentionComposer
               as="textarea"
               value={postTextDraft}
-              onChange={(event) => setPostTextDraft(event.target.value)}
+              onValueChange={setPostTextDraft}
+              candidates={mentionCandidates}
+              onMentionOpen={ensureMentionCandidates}
               placeholder="Write a caption..."
-              tone="surface"
-              className="min-h-24"
+              className="min-h-24 w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none focus:border-accent disabled:opacity-60"
             />
             <div className="flex items-center justify-end gap-2">
               <Button

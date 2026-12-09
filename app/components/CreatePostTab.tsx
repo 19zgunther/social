@@ -39,6 +39,10 @@ import { DONT_SWIPE_TABS_CLASSNAME } from "./utils/useTabNavigation";
 import { IconButton, TextField } from "@/app/ui-components";
 import { PostSection } from "@/app/components/PostSection";
 import type { PostPreviewMedia } from "@/app/components/PostSection";
+import MentionComposer from "@/app/components/utils/MentionComposer";
+import { loadMentionFriendCandidates } from "@/app/lib/mentionFriendsClient";
+import { primeMentionUsernameCache } from "@/app/lib/mentionResolveClient";
+import type { MentionCandidate } from "@/app/lib/mentionText";
 
 type CreatePostTabProps = {
   isActive: boolean;
@@ -389,6 +393,7 @@ export default function CreatePostTab({
   const [postKind, setPostKind] = useState<CreatePostKind>("post");
   const activePostKindIndex = CREATE_POST_KINDS.findIndex((entry) => entry.kind === postKind);
   const [comment, setComment] = useState("");
+  const [mentionCandidates, setMentionCandidates] = useState<MentionCandidate[]>([]);
   const [mediaItems, setMediaItems] = useState<PendingUploadMedia[]>([]);
   const [imageEditDrafts, setImageEditDrafts] = useState<Record<string, ImageEditDraft>>({});
   const [activeIndex, setActiveIndex] = useState(0);
@@ -416,6 +421,16 @@ export default function CreatePostTab({
     ? imageEditDrafts[activeImage.id] ?? DEFAULT_EDIT_DRAFT
     : DEFAULT_EDIT_DRAFT;
   const cropMode = Boolean(activeImage) && activeAdjustment === "crop";
+
+  const ensureMentionCandidates = () => {
+    if (mentionCandidates.length > 0) {
+      return;
+    }
+    void loadMentionFriendCandidates().then((candidates) => {
+      primeMentionUsernameCache(candidates);
+      setMentionCandidates(candidates);
+    });
+  };
 
   const exitCropTool = useCallback(() => {
     setActiveAdjustment((previous) => (previous === "crop" ? "brightness" : previous));
@@ -1506,17 +1521,21 @@ export default function CreatePostTab({
           </div>
         ) : null}
 
-        <textarea
-          ref={textInputRef}
+        <MentionComposer
+          as="textarea"
+          inputRef={textInputRef}
           value={comment}
-          onChange={(event) => setComment(event.target.value)}
+          onValueChange={setComment}
+          candidates={mentionCandidates}
+          onMentionOpen={ensureMentionCandidates}
           rows={4}
           placeholder={
             postKind === "poll" || postKind === "tier_list"
               ? "Ask a question..."
               : "What's on your mind?"
           }
-          className="mb-1 max-h-[28vh] min-h-[6.5rem] w-full resize-y rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-foreground outline-none focus:border-muted"
+          containerClassName="mb-1"
+          className="max-h-[28vh] min-h-[6.5rem] w-full resize-y rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-foreground outline-none focus:border-muted"
         />
 
         {postKind === "tier_list" ? (
