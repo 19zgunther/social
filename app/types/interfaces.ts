@@ -24,6 +24,8 @@ export type AuthUser = {
   primary_user_id?: string | null;
   /** Server-computed: family root is a developer (do not infer from a client allowlist). */
   can_use_dev_account_switcher?: boolean;
+  /** When true, show the Workouts tab in the bottom nav. */
+  show_workouts_tab?: boolean;
 };
 
 /** One row in Profile → Settings → Dev Account Switcher. */
@@ -1069,4 +1071,250 @@ export type GameStreaksLeaderboardResponse = {
   top: GameStreakLeaderboardEntry[];
   total: number;
   me: GameStreakLeaderboardEntry;
+};
+
+// --- Workouts ---
+
+export type WorkoutExerciseKind = "bodyweight" | "weighted" | "endurance";
+
+export type BodyweightSet = {
+  reps: number;
+};
+
+export type WeightedSet = {
+  weight_lbs: number;
+  reps: number;
+};
+
+export type EnduranceSet = {
+  duration_seconds: number;
+  distance_miles: number;
+};
+
+export type WorkoutSet = BodyweightSet | WeightedSet | EnduranceSet;
+
+/** Keys are catalog exercise ids; values are ordered sets for that exercise. */
+export type WorkoutActivityData = Record<string, WorkoutSet[]>;
+
+export type WorkoutUserSummary = {
+  user_id: string;
+  username: string;
+  profile_image_id: string | null;
+  profile_image_url: string | null;
+};
+
+export type WorkoutCard = {
+  id: string;
+  user_id: string;
+  username: string;
+  profile_image_id: string | null;
+  profile_image_url: string | null;
+  started_at: string;
+  ended_at: string | null;
+  title: string | null;
+  activity_data: WorkoutActivityData;
+  photo_id: string | null;
+  photo_url: string | null;
+  activity_updated_at: string;
+  is_active: boolean;
+};
+
+export type WorkoutStatsRange = "weekly" | "monthly" | "3monthly" | "yearly";
+
+/** Y-axis metric depends on exercise kind. */
+export type WorkoutStatsMetric = "max_weight_lbs" | "max_reps" | "max_distance_miles";
+
+export type WorkoutStatPoint = {
+  date: string;
+  value: number;
+};
+
+/** @deprecated Prefer WorkoutStatPoint */
+export type WorkoutMaxWeightPoint = {
+  date: string;
+  max_weight_lbs: number;
+};
+
+export type WorkoutStatsResponse = {
+  exercises_past_month: number;
+  series: WorkoutStatPoint[];
+  metric: WorkoutStatsMetric;
+  unit_label: string;
+  exercise_id: string;
+  range: WorkoutStatsRange;
+};
+
+export type WorkoutHomeResponse = {
+  active_workout: WorkoutCard | null;
+  stats: WorkoutStatsResponse;
+  my_workouts: {
+    items: WorkoutCard[];
+    next_cursor: string | null;
+  };
+  groups: WorkoutGroupSummary[];
+};
+
+export type WorkoutGroupMember = {
+  user_id: string;
+  username: string;
+  profile_image_id: string | null;
+  profile_image_url: string | null;
+  accepted: boolean | null;
+  accepted_at: string | null;
+  invited_by: string;
+  invited_at: string;
+  wants_to_receive_notifications: boolean;
+  is_owner: boolean;
+};
+
+export type WorkoutGroupSummary = {
+  id: string;
+  name: string;
+  created_by: string;
+  created_at: string;
+  is_owner: boolean;
+  member_count: number;
+  pending_invite: boolean;
+  wants_to_receive_notifications: boolean;
+  feed: {
+    items: WorkoutCard[];
+    next_cursor: string | null;
+  };
+};
+
+export type WorkoutGroupDetail = WorkoutGroupSummary & {
+  members: WorkoutGroupMember[];
+};
+
+export type WorkoutStartRequest = Record<string, never>;
+
+export type WorkoutStartResponse = {
+  workout: WorkoutCard;
+};
+
+export type WorkoutEndRequest = {
+  workout_id?: string;
+  started_at?: string;
+  ended_at?: string;
+};
+
+export type WorkoutEndResponse = {
+  workout: WorkoutCard;
+};
+
+export type WorkoutUpdateRequest = {
+  workout_id?: string;
+  activity_data?: WorkoutActivityData;
+  photo_id?: string | null;
+  started_at?: string;
+  ended_at?: string | null;
+  title?: string | null;
+};
+
+export type WorkoutUpdateResponse = {
+  workout: WorkoutCard;
+};
+
+export type WorkoutListRequest = {
+  cursor?: string | null;
+  limit?: number;
+  user_id?: string;
+};
+
+export type WorkoutListResponse = {
+  items: WorkoutCard[];
+  next_cursor: string | null;
+};
+
+export type WorkoutStatsRequest = {
+  exercise_id?: string;
+  range?: WorkoutStatsRange;
+};
+
+export type WorkoutGroupCreateRequest = {
+  name?: string;
+  invite_user_ids?: string[];
+};
+
+export type WorkoutGroupCreateResponse = {
+  group: WorkoutGroupDetail;
+};
+
+export type WorkoutGroupListResponse = {
+  groups: WorkoutGroupSummary[];
+  pending_invites: WorkoutGroupSummary[];
+};
+
+export type WorkoutGroupGetRequest = {
+  workout_group_id?: string;
+};
+
+export type WorkoutGroupGetResponse = {
+  group: WorkoutGroupDetail;
+};
+
+export type WorkoutGroupUpdateRequest = {
+  workout_group_id?: string;
+  name?: string;
+};
+
+export type WorkoutGroupUpdateResponse = {
+  group: WorkoutGroupDetail;
+};
+
+export type WorkoutGroupInviteRequest = {
+  workout_group_id?: string;
+  user_ids?: string[];
+};
+
+export type WorkoutGroupInviteResponse = {
+  group: WorkoutGroupDetail;
+};
+
+export type WorkoutGroupRespondRequest = {
+  workout_group_id?: string;
+  accept?: boolean;
+};
+
+export type WorkoutGroupRespondResponse = {
+  ok: boolean;
+  group?: WorkoutGroupDetail | null;
+};
+
+export type WorkoutGroupRemoveMemberRequest = {
+  workout_group_id?: string;
+  user_id?: string;
+};
+
+export type WorkoutGroupRemoveMemberResponse = {
+  group: WorkoutGroupDetail | null;
+  left?: boolean;
+};
+
+export type WorkoutGroupSetNotificationsRequest = {
+  workout_group_id?: string;
+  wants_to_receive_notifications?: boolean;
+};
+
+export type WorkoutGroupSetNotificationsResponse = {
+  group: WorkoutGroupDetail;
+};
+
+export type WorkoutGroupFeedRequest = {
+  workout_group_id?: string;
+  cursor?: string | null;
+  limit?: number;
+};
+
+export type WorkoutGroupFeedResponse = {
+  items: WorkoutCard[];
+  next_cursor: string | null;
+};
+
+export type WorkoutsShowTabRequest = {
+  show_workouts_tab?: boolean;
+};
+
+export type WorkoutsShowTabResponse = {
+  show_workouts_tab: boolean;
 };

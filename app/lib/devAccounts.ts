@@ -153,6 +153,7 @@ async function buildAuthUser(user: {
   profile_image_id: string | null;
   theme_info: Prisma.JsonValue | null;
   primary_user_id: string | null;
+  show_workouts_tab?: boolean;
 }): Promise<AuthUser> {
   let profileImageUrl: string | null = null;
   if (user.profile_image_id) {
@@ -176,6 +177,7 @@ async function buildAuthUser(user: {
     theme_info: parseThemeInfo(user.theme_info),
     primary_user_id: user.primary_user_id,
     can_use_dev_account_switcher: canUseDevAccountSwitcher(user),
+    show_workouts_tab: user.show_workouts_tab === true,
   };
 }
 
@@ -187,6 +189,7 @@ export async function jsonAuthSuccessForUser(user: {
   profile_image_id: string | null;
   theme_info: Prisma.JsonValue | null;
   primary_user_id: string | null;
+  show_workouts_tab?: boolean;
 }): Promise<NextResponse> {
   const token = mintUserToken({
     user_id: user.id,

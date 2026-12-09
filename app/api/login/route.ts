@@ -14,6 +14,7 @@ type LoginUser = {
   profile_image_id: string | null;
   theme_info: ThemeInfo | null;
   primary_user_id: string | null;
+  show_workouts_tab: boolean;
 };
 
 async function jsonLoginSuccess(user: LoginUser): Promise<NextResponse> {
@@ -51,6 +52,7 @@ async function jsonLoginSuccess(user: LoginUser): Promise<NextResponse> {
         id: user.id,
         primary_user_id: null,
       }),
+      show_workouts_tab: user.show_workouts_tab === true,
     },
   };
   const response = NextResponse.json(payload, { status: 200 });
@@ -91,6 +93,7 @@ export async function POST(request: Request) {
         profile_image_id: true,
         theme_info: true,
         primary_user_id: true,
+        show_workouts_tab: true,
       },
     });
 
@@ -143,6 +146,7 @@ export async function POST(request: Request) {
       ...user,
       theme_info: parseThemeInfo(user.theme_info),
       primary_user_id: user.primary_user_id,
+      show_workouts_tab: user.show_workouts_tab === true,
     });
   } catch (error) {
     console.error("login_failed", error);

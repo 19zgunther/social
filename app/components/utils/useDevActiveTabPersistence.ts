@@ -16,6 +16,7 @@ const RESTORABLE_TABS = new Set<AppTab>([
   "feed",
   "messages",
   "events",
+  "workouts",
   "profile",
   "feedback",
   "profile_settings",

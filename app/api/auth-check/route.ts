@@ -23,6 +23,7 @@ export async function POST(request: Request) {
       profile_image_id: true,
       theme_info: true,
       primary_user_id: true,
+      show_workouts_tab: true,
     },
   });
 
@@ -49,6 +50,7 @@ export async function POST(request: Request) {
       id: authResult.user_id,
       primary_user_id: primaryUserId,
     }),
+    show_workouts_tab: user?.show_workouts_tab === true,
   };
 
   return NextResponse.json(payload, { status: 200 });

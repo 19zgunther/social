@@ -100,6 +100,7 @@ export async function POST(request: Request) {
           id: createdUser.id,
           primary_user_id: null,
         }),
+        show_workouts_tab: false,
       },
     };
     const response = NextResponse.json(payload, { status: 200 });

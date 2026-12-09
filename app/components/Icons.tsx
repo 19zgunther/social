@@ -22,6 +22,7 @@ import {
   Copy,
   Crop,
   Droplets,
+  Dumbbell,
   Eraser,
   Flag,
   Flame,
@@ -121,6 +122,8 @@ export const TrophyIcon = Trophy;
 export const FlagIcon = Flag;
 /** Daily challenge streak */
 export const StreakIcon = Flame;
+/** Workouts / strength training */
+export const WorkoutsIcon = Dumbbell;
 /** Daily challenge / calendar day */
 export const DailyChallengeIcon = Calendar;
 /** Home / title screen */
@@ -272,6 +275,9 @@ const MESSAGE_SQUARE_MASK =
 const CALENDAR_MASK =
   `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2v4'/%3E%3Cpath d='M16 2v4'/%3E%3Crect width='18' height='18' x='3' y='4' rx='2'/%3E%3Cpath d='M3 10h18'/%3E%3C/svg%3E")`;
 
+const DUMBBELL_MASK =
+  `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17.596 12.768a2 2 0 1 0 2.829-2.829l-1.768-1.767a2 2 0 0 0 2.828-2.829l-2.828-2.828a2 2 0 0 0-2.829 2.828l-1.767-1.768a2 2 0 1 0-2.829 2.829z'/%3E%3Cpath d='m2.5 21.5 1.4-1.4'/%3E%3Cpath d='m20.1 3.9 1.4-1.4'/%3E%3Cpath d='M5.343 21.485a2 2 0 1 0 2.829-2.828l1.767 1.768a2 2 0 1 0 2.829-2.829l-6.364-6.364a2 2 0 1 0-2.829 2.829l1.768 1.767a2 2 0 0 0-2.828 2.829z'/%3E%3Cpath d='m9.6 14.4 4.8-4.8'/%3E%3C/svg%3E")`;
+
 function NavRgbIcon({
   mask,
   active,
@@ -314,4 +320,9 @@ export function NavFeedbackIcon(props: NavRgbIconProps) {
 /** Bottom nav: Events (hidden) */
 export function NavEventsIcon(props: NavRgbIconProps) {
   return <NavRgbIcon mask={CALENDAR_MASK} {...props} />;
+}
+
+/** Bottom nav: Workouts */
+export function NavWorkoutsIcon(props: NavRgbIconProps) {
+  return <NavRgbIcon mask={DUMBBELL_MASK} {...props} />;
 }

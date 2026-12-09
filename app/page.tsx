@@ -15,9 +15,11 @@ import {
   NavFeedbackIcon,
   NavProfileIcon,
   NavMessagesIcon,
+  NavWorkoutsIcon,
 } from "@/app/components/Icons";
 import { Profile, ProfileOtherUser } from "@/app/components/Profile";
 import ProfileSettings from "@/app/components/ProfileSettings";
+import WorkoutsTab from "@/app/components/workouts/WorkoutsTab";
 import {
   AuthCheckResponse,
   AuthUser,
@@ -51,18 +53,25 @@ import {
   resetThemeToDefault,
 } from "@/app/lib/theme";
 
-const TAB_TO_BACK_BASE: { [key in AppTab]: { forward: AppTab | null; back: AppTab | null } } = {
-  thread_event: { forward: null, back: "thread_settings" },
-  thread_settings: { forward: null, back: "thread" },
-  thread: { forward: null, back: "messages" },
-  messages: { forward: "events", back: "feed" },
-  events: { forward: "profile", back: "messages" },
-  feed: { forward: "messages", back: null },
-  profile: { forward: null, back: "events" },
-  feedback: { forward: "profile_settings", back: "profile" },
-  profile_settings: { forward: null, back: "profile" },
-  other_user_profile: { forward: null, back: "profile" },
-};
+function buildTabNeighbors(showWorkoutsTab: boolean): {
+  [key in AppTab]: { forward: AppTab | null; back: AppTab | null };
+} {
+  const afterEvents: AppTab = showWorkoutsTab ? "workouts" : "profile";
+  const profileBack: AppTab = showWorkoutsTab ? "workouts" : "events";
+  return {
+    thread_event: { forward: null, back: "thread_settings" },
+    thread_settings: { forward: null, back: "thread" },
+    thread: { forward: null, back: "messages" },
+    messages: { forward: "events", back: "feed" },
+    events: { forward: afterEvents, back: "messages" },
+    workouts: { forward: "profile", back: "events" },
+    feed: { forward: "messages", back: null },
+    profile: { forward: null, back: profileBack },
+    feedback: { forward: "profile_settings", back: "profile" },
+    profile_settings: { forward: null, back: "profile" },
+    other_user_profile: { forward: null, back: "profile" },
+  };
+}
 
 /** Main top pad; stack overlays extend upward by this so Thread stays full-bleed. */
 const CHROME_TOP_PAD = "2rem";
@@ -193,13 +202,24 @@ export default function Home() {
     previousTabRef.current = activeTab;
   }, [activeTab]);
 
+  const showWorkoutsTab = authUser?.show_workouts_tab === true;
+
   const tabNavigation = useMemo(
     () => ({
-      ...TAB_TO_BACK_BASE,
+      ...buildTabNeighbors(showWorkoutsTab),
       thread_event: { forward: null, back: threadEventReturnTab },
     }),
-    [threadEventReturnTab],
+    [threadEventReturnTab, showWorkoutsTab],
   );
+
+  useEffect(() => {
+    if (!authUser) {
+      return;
+    }
+    if (!authUser.show_workouts_tab && activeTab === "workouts") {
+      setActiveTab("events");
+    }
+  }, [authUser, activeTab]);
 
   // Perform an initial auth check on mount to hydrate session user state.
   useEffect(() => {
@@ -415,6 +435,7 @@ export default function Home() {
   const feedStyle = getTabStyle("feed");
   const messagesStyle = getTabStyle("messages");
   const eventsStyle = getTabStyle("events");
+  const workoutsStyle = getTabStyle("workouts");
   // Stack screens sit on the section (over nav + into top pad) so underlays never resize.
   const stackFrameStyle = { top: `-${CHROME_TOP_PAD}`, bottom: 0, height: "auto" as const };
   const threadStyle = { ...getTabStyle("thread"), ...stackFrameStyle };
@@ -504,6 +525,15 @@ export default function Home() {
             />
           </div>
 
+          {showWorkoutsTab ? (
+            <div className="absolute h-full w-full" style={workoutsStyle}>
+              <WorkoutsTab
+                currentUserId={authUser.user_id}
+                isActive={activeTab === "workouts"}
+              />
+            </div>
+          ) : null}
+
           <div className="absolute h-full w-full" style={feedbackStyle}>
             <Feedback currentUserId={authUser.user_id} isActive={activeTab === "feedback"} />
           </div>
@@ -527,6 +557,7 @@ export default function Home() {
           <div className="absolute h-full w-full" style={profileSettingsStyle}>
             <ProfileSettings
               authUser={authUser}
+              onAuthUserUpdated={setAuthUser}
               onBack={() => goToTab("profile", { mode: "uncover" })}
               onLogout={onLogout}
               swipeBackOverrideRef={swipeBackOverrideRef}
@@ -578,6 +609,14 @@ export default function Home() {
             showCircle={false}
             onClick={() => goToTab("events")}
           />
+          {showWorkoutsTab ? (
+            <NavRowButton
+              icon={<NavWorkoutsIcon active={activeTab === "workouts"} />}
+              active={activeTab === "workouts"}
+              showCircle={false}
+              onClick={() => goToTab("workouts")}
+            />
+          ) : null}
           <NavRowButton
             icon={<NavProfileIcon active={activeTab === "profile"} />}
             active={activeTab === "profile"}

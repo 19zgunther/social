@@ -96,6 +96,7 @@ export async function POST(request: Request) {
         profile_image_id: true,
         theme_info: true,
         primary_user_id: true,
+        show_workouts_tab: true,
       },
     });
 

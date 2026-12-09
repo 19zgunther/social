@@ -11,6 +11,7 @@ import {
   AddIcon,
   UserPlaceholderIcon,
   DevAccountsIcon,
+  WorkoutsIcon,
   type LucideIcon,
 } from "@/app/components/Icons";
 import { useState, useEffect, useRef, type MutableRefObject } from "react";
@@ -71,6 +72,7 @@ type SettingsView =
 
 type ProfileSettingsProps = {
   authUser: AuthUser;
+  onAuthUserUpdated?: (user: AuthUser) => void;
   onBack: () => void;
   onLogout: () => void;
   swipeBackOverrideRef: MutableRefObject<(() => void) | null>;
@@ -99,12 +101,15 @@ async function postTheme(themeToSave: ThemeInfo): Promise<boolean> {
 
 export default function ProfileSettings({
   authUser,
+  onAuthUserUpdated,
   onBack,
   onLogout,
   swipeBackOverrideRef,
 }: ProfileSettingsProps) {
   const [settingsView, setSettingsView] = useState<SettingsView>("root");
   const [statusMessage, setStatusMessage] = useState("");
+  const [showWorkoutsTab, setShowWorkoutsTab] = useState(authUser.show_workouts_tab === true);
+  const [isSavingWorkoutsTab, setIsSavingWorkoutsTab] = useState(false);
   const [isEnablingNotifications, setIsEnablingNotifications] = useState(false);
   const [isTestingNotifications, setIsTestingNotifications] = useState(false);
   const [isClearingImageCache, setIsClearingImageCache] = useState(false);
@@ -406,9 +411,44 @@ export default function ProfileSettings({
   };
 
   useEffect(() => {
+    setShowWorkoutsTab(authUser.show_workouts_tab === true);
+  }, [authUser.show_workouts_tab]);
+
+  useEffect(() => {
     void refreshImageCacheStats();
     void refreshEmojiCacheStats();
   }, []);
+
+  const onToggleWorkoutsTab = async () => {
+    if (isSavingWorkoutsTab) {
+      return;
+    }
+    const next = !showWorkoutsTab;
+    setIsSavingWorkoutsTab(true);
+    setShowWorkoutsTab(next);
+    try {
+      const response = await fetch("/api/workouts-show-tab", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ show_workouts_tab: next }),
+      });
+      if (!response.ok) {
+        setShowWorkoutsTab(!next);
+        setStatusMessage("Could not update Workouts tab setting.");
+        return;
+      }
+      onAuthUserUpdated?.({
+        ...authUser,
+        show_workouts_tab: next,
+      });
+      setStatusMessage(next ? "Workouts tab enabled." : "Workouts tab hidden.");
+    } catch {
+      setShowWorkoutsTab(!next);
+      setStatusMessage("Could not update Workouts tab setting.");
+    } finally {
+      setIsSavingWorkoutsTab(false);
+    }
+  };
 
   useEffect(() => {
     if (settingsView !== "debug") {
@@ -504,6 +544,29 @@ export default function ProfileSettings({
                 </button>
               );
             })}
+
+            <button
+              type="button"
+              onClick={() => {
+                void onToggleWorkoutsTab();
+              }}
+              disabled={isSavingWorkoutsTab}
+              className="flex w-full items-center justify-between rounded-lg border border-border bg-surface px-4 py-3 text-left text-sm text-foreground hover:bg-border/30 transition disabled:opacity-60"
+            >
+              <span className="flex items-center gap-3">
+                <WorkoutsIcon className="h-4 w-4 shrink-0 text-muted" />
+                <span className="font-medium">Show Workouts tab</span>
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                  showWorkoutsTab
+                    ? "bg-accent text-on-accent"
+                    : "bg-border text-muted"
+                }`}
+              >
+                {showWorkoutsTab ? "On" : "Off"}
+              </span>
+            </button>
 
             {/* Developer-only: create/switch linked accounts without re-logging in. */}
             {showDevAccountSwitcher ? (

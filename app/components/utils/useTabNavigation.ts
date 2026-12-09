@@ -32,10 +32,11 @@ const TAB_SLIDE_ORDER: Record<AppTab, number> = {
   thread_settings: 1.6,
   thread_event: 1.7,
   events: 2,
-  profile: 3,
-  profile_settings: 3.5,
-  other_user_profile: 3.6,
-  feedback: 4,
+  workouts: 3,
+  profile: 4,
+  profile_settings: 4.5,
+  other_user_profile: 4.6,
+  feedback: 5,
 };
 
 type SlideDirection = 1 | -1;

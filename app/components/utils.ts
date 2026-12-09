@@ -5,6 +5,7 @@ type AppTab =
     | "feed"
     | "messages"
     | "events"
+    | "workouts"
     | "profile"
     | "feedback"
     | "thread"
@@ -37,6 +38,7 @@ const parseDeepLinkFromLocation = (): {
             tabParam === "groups" || // legacy deep link → messages
             tabParam === "events" ||
             tabParam === "shared_event_posts" || // legacy deep link → events
+            tabParam === "workouts" ||
             tabParam === "profile" ||
             tabParam === "feedback"
             ? tabParam === "shared_event_posts"
