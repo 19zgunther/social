@@ -585,6 +585,14 @@ export type UserUpcomingEventListItem = {
   event: ThreadEventItem;
 };
 
+export type EventGetRequest = {
+  event_id?: string;
+};
+export type EventGetResponse = {
+  thread: ThreadItem;
+  event: ThreadEventItem;
+};
+
 export type ThreadEventCreateRequest = {
   thread_id?: string;
   name?: string;

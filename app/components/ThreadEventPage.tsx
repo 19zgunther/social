@@ -10,7 +10,11 @@ import {
   type ReactNode,
 } from "react";
 import EventEditorModal from "@/app/components/EventEditorModal";
-import { AddImageIcon, EditIcon, MessageIcon } from "@/app/components/Icons";
+import { AddImageIcon, CalendarIcon, EditIcon, MessageIcon } from "@/app/components/Icons";
+import {
+  buildGoogleCalendarUrl,
+  downloadEventIcs,
+} from "@/app/lib/eventCalendar";
 import BackButton from "@/app/components/utils/BackButton";
 import CachedImage from "@/app/components/utils/CachedImage";
 import CachedVideo from "@/app/components/utils/CachedVideo";
@@ -166,6 +170,9 @@ const titleDisplay =
 
 const primaryActionBtn =
   "rounded-xl border border-white/25 bg-accent/92 py-2 text-xs font-semibold text-on-accent shadow-[0_8px_28px_color-mix(in_srgb,var(--accent)_50%,transparent),0_4px_16px_rgba(0,0,0,0.4)] backdrop-blur-xl [text-shadow:0_1px_3px_rgba(0,0,0,0.45)] transition hover:bg-accent";
+
+const secondaryActionBtn =
+  "rounded-xl border border-white/24 bg-bg/70 py-2 text-xs font-semibold text-foreground shadow-[0_6px_22px_rgba(0,0,0,0.55),0_2px_8px_rgba(0,0,0,0.35)] backdrop-blur-xl [text-shadow:0_2px_8px_rgba(0,0,0,0.9)] transition hover:bg-bg/86";
 
 /** Frosted RSVP chips — white type, strong blur; selected state gets a colored glow per status */
 const rsvpBtnBase =
@@ -859,6 +866,36 @@ export default function ThreadEventPage({
                   )
                 ) : null}
               </div>
+            </div>
+
+            <div className={`${glassCard} relative z-0 space-y-3 p-4`}>
+              <p className="text-sm font-semibold text-foreground [text-shadow:0_2px_10px_rgba(0,0,0,0.92)]">
+                Add to calendar
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  downloadEventIcs(local);
+                }}
+                className={`flex w-full items-center justify-center gap-2 px-3 ${secondaryActionBtn}`}
+              >
+                <CalendarIcon className="h-4 w-4" aria-hidden />
+                Add to Apple Calendar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  window.open(
+                    buildGoogleCalendarUrl(local),
+                    "_blank",
+                    "noopener,noreferrer",
+                  );
+                }}
+                className={`flex w-full items-center justify-center gap-2 px-3 ${secondaryActionBtn}`}
+              >
+                <CalendarIcon className="h-4 w-4" aria-hidden />
+                Add to Google Calendar
+              </button>
             </div>
 
           </div>

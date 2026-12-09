@@ -49,7 +49,7 @@ export function useDevActiveTabPersistence(
       return;
     }
     const deepLink = parseDeepLinkFromLocation();
-    if (deepLink.tab) {
+    if (deepLink.tab || deepLink.eventId) {
       return;
     }
     try {

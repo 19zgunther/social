@@ -26,11 +26,13 @@ const APP_VIEWPORT_STYLE: CSSProperties = {
 const parseDeepLinkFromLocation = (): {
     tab: AppTab | null;
     threadId: string | null;
+    eventId: string | null;
     openCreatePost: boolean;
 } => {
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get("tab");
     const threadIdParam = params.get("thread_id");
+    const eventIdParam = params.get("event_id");
     const openCreatePost = tabParam === "create_post";
     let tab: AppTab | null =
         tabParam === "feed" ||
@@ -50,6 +52,9 @@ const parseDeepLinkFromLocation = (): {
     if (openCreatePost) {
         tab = "profile";
     }
+    if (!tab && eventIdParam?.trim()) {
+        tab = "events";
+    }
     if (!tab && threadIdParam) {
         tab = "messages";
     }
@@ -57,6 +62,7 @@ const parseDeepLinkFromLocation = (): {
     return {
         tab,
         threadId: threadIdParam?.trim() || null,
+        eventId: eventIdParam?.trim() || null,
         openCreatePost,
     };
 };

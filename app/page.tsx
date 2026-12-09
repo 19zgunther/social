@@ -23,6 +23,7 @@ import WorkoutsTab from "@/app/components/workouts/WorkoutsTab";
 import {
   AuthCheckResponse,
   AuthUser,
+  EventGetResponse,
   ThreadEventItem,
   ThreadItem,
   UserUpcomingEventListItem,
@@ -83,6 +84,7 @@ export default function Home() {
   useDevActiveTabPersistence(activeTab, setActiveTab);
   const [viewingUserId, setViewingUserId] = useState<string | null>(null);
   const [pendingDeepLinkThreadId, setPendingDeepLinkThreadId] = useState<string | null>(null);
+  const [pendingDeepLinkEventId, setPendingDeepLinkEventId] = useState<string | null>(null);
   const [messagesUnreadCount, setMessagesUnreadCount] = useState(0);
   const [profileIncomingRequestCount, setProfileIncomingRequestCount] = useState(0);
   const [showNotificationsPrompt, setShowNotificationsPrompt] = useState(false);
@@ -138,6 +140,7 @@ export default function Home() {
     setActiveTab("feed");
     setViewingUserId(null);
     setPendingDeepLinkThreadId(null);
+    setPendingDeepLinkEventId(null);
     setShowNotificationsPrompt(false);
     setMessagesUnreadCount(0);
     setProfileIncomingRequestCount(0);
@@ -170,6 +173,19 @@ export default function Home() {
     const nextParams = new URLSearchParams(window.location.search);
     nextParams.delete("thread_id");
     nextParams.set("tab", "messages");
+    const nextQuery = nextParams.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}`,
+    );
+  }, []);
+
+  const onDeepLinkEventHandled = useCallback(() => {
+    setPendingDeepLinkEventId(null);
+    const nextParams = new URLSearchParams(window.location.search);
+    nextParams.delete("event_id");
+    nextParams.set("tab", "events");
     const nextQuery = nextParams.toString();
     window.history.replaceState(
       null,
@@ -245,7 +261,7 @@ export default function Home() {
     void runAuthCheck();
   }, []);
 
-  // Initialize tab/thread state from URL and keep it in sync with browser history.
+  // Initialize tab/thread/event state from URL and keep it in sync with browser history.
   useEffect(() => {
     const applyDeepLinkState = () => {
       const deepLink = parseDeepLinkFromLocation();
@@ -257,6 +273,9 @@ export default function Home() {
       }
       if (deepLink.threadId) {
         setPendingDeepLinkThreadId(deepLink.threadId);
+      }
+      if (deepLink.eventId) {
+        setPendingDeepLinkEventId(deepLink.eventId);
       }
     };
 
@@ -381,6 +400,60 @@ export default function Home() {
       },
     });
   }, [goToTab, threadEventFocus, threadReturnTab]);
+
+  // Open an event detail screen from /?event_id=… (and /events/[id] redirects).
+  useEffect(() => {
+    if (!authUser || !pendingDeepLinkEventId) {
+      return;
+    }
+
+    let cancelled = false;
+    const eventId = pendingDeepLinkEventId;
+
+    const run = async () => {
+      try {
+        const response = await fetch("/api/event-get", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ event_id: eventId }),
+        });
+        if (cancelled) {
+          return;
+        }
+        if (!response.ok) {
+          onDeepLinkEventHandled();
+          goToTab("events", { immediate: true });
+          return;
+        }
+        const payload = (await response.json()) as EventGetResponse;
+        if (cancelled) {
+          return;
+        }
+        setSelectedThread({
+          ...payload.thread,
+          event_background_image_id: payload.event.background_image_id,
+          event_background_image_access_grant:
+            payload.event.background_image_access_grant ?? null,
+        });
+        setThreadEventFocus(payload.event);
+        setThreadEventReturnTab("events");
+        onDeepLinkEventHandled();
+        goToTab("thread_event", { immediate: true });
+      } catch {
+        if (!cancelled) {
+          onDeepLinkEventHandled();
+          goToTab("events", { immediate: true });
+        }
+      }
+    };
+
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [authUser, goToTab, onDeepLinkEventHandled, pendingDeepLinkEventId]);
 
   // Early return for loading state if session is still being checked.
   if (isCheckingSession) {
