@@ -21,6 +21,8 @@ They should see some stats on the homepage:
 Below metrics:
     Shared Card info:
         Cards should have a title and an overview of the workout, as well as a photo if provided
+        Users should be able to react with emojis and like other people's workouts.
+            Basically the same as the commenting & liking & emoji system for Post Sections
     Their workouts Cards (horizontal swipe through): be able to swipe through cards of all of their workouts
         From most recent / current to oldest. Ideally we don't load all to the user - only what's needed...
     Workout Group cards: For each workout group they're in, they should be able to see all workout cards for the entire group
@@ -100,3 +102,4 @@ workouts:
     title: string // AI title 
     activity_data: JSON // object, where keys are activity names, and values are arrays of set data.
     photo_id: ID for image / S3 bucket upload - however we do photos
+    comments_data: JSON // Basically the same as the commenting & liking & emoji system for Post Sections

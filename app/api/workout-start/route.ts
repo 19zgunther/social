@@ -5,6 +5,7 @@ import {
   autoEndStaleWorkoutsForUser,
   loadUsersByIds,
   serializeWorkoutCards,
+  WORKOUT_CARD_SELECT,
 } from "@/app/lib/workouts/workoutHelpers";
 import { notifyGroupsWorkoutStarted } from "@/app/lib/workouts/workoutNotify";
 import type { WorkoutStartResponse } from "@/app/types/interfaces";
@@ -45,16 +46,7 @@ export async function POST(request: Request) {
         activity_updated_at: now,
         activity_data: {},
       },
-      select: {
-        id: true,
-        user_id: true,
-        started_at: true,
-        ended_at: true,
-        title: true,
-        activity_data: true,
-        photo_id: true,
-        activity_updated_at: true,
-      },
+      select: WORKOUT_CARD_SELECT,
     });
 
     const usersById = await loadUsersByIds([authResult.user_id]);

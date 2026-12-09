@@ -7,7 +7,7 @@ import {
   readErrorMessage,
 } from "@/app/components/workouts/workoutUiShared";
 import { DONT_SWIPE_TABS_CLASSNAME } from "@/app/components/utils/useTabNavigation";
-import type { WorkoutCard } from "@/app/types/interfaces";
+import type { WorkoutCard, WorkoutCommentsData } from "@/app/types/interfaces";
 
 type WorkoutFeedRowProps = {
   title: string;
@@ -79,6 +79,15 @@ export default function WorkoutFeedRow({
     }
   };
 
+  const onCommentsDataChange = (workoutId: string, commentsData: WorkoutCommentsData) => {
+    onItemsChange(
+      items.map((item) =>
+        item.id === workoutId ? { ...item, comments_data: commentsData } : item,
+      ),
+      nextCursor,
+    );
+  };
+
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between gap-2 px-1">
@@ -96,6 +105,8 @@ export default function WorkoutFeedRow({
             <WorkoutCardView
               key={card.id}
               card={card}
+              currentUserId={currentUserId}
+              onCommentsDataChange={onCommentsDataChange}
               onClick={
                 currentUserId && card.user_id === currentUserId
                   ? () => onOpenWorkout(card)

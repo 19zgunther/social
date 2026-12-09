@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS "workouts" (
   "title" TEXT,
   "activity_data" JSON NOT NULL DEFAULT '{}',
   "photo_id" UUID,
+  "comments_data" JSON NOT NULL DEFAULT '{}',
   "activity_updated_at" TIMESTAMPTZ(6) NOT NULL DEFAULT now(),
   CONSTRAINT "workouts_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "workouts_user_id_fkey"

@@ -380,6 +380,8 @@ model workouts {
   title               String?
   activity_data       Json      @default("{}") @db.Json
   photo_id            String?   @db.Uuid
+  /// Engagement blob (same shape as posts.data comments/likes). V1 writes root emoji reactions only.
+  comments_data       Json      @default("{}") @db.Json
   activity_updated_at DateTime  @default(now()) @db.Timestamptz(6)
   users               users     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 

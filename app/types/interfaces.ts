@@ -1111,6 +1111,12 @@ export type WorkoutUserSummary = {
   profile_image_url: string | null;
 };
 
+/** Engagement on workouts — same shape as posts.data comments/likes subset. */
+export type WorkoutCommentsData = {
+  comments?: Record<string, PostCommentNode>;
+  likes?: Record<string, boolean>;
+};
+
 export type WorkoutCard = {
   id: string;
   user_id: string;
@@ -1123,6 +1129,7 @@ export type WorkoutCard = {
   activity_data: WorkoutActivityData;
   photo_id: string | null;
   photo_url: string | null;
+  comments_data: WorkoutCommentsData;
   activity_updated_at: string;
   is_active: boolean;
 };

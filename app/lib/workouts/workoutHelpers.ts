@@ -5,8 +5,10 @@ import { prisma } from "@/app/lib/prisma";
 import type {
   BodyweightSet,
   EnduranceSet,
+  PostCommentNode,
   WorkoutActivityData,
   WorkoutCard,
+  WorkoutCommentsData,
   WorkoutGroupDetail,
   WorkoutGroupMember,
   WorkoutGroupSummary,
@@ -30,8 +32,103 @@ type WorkoutRow = {
   title: string | null;
   activity_data: Prisma.JsonValue;
   photo_id: string | null;
+  comments_data: Prisma.JsonValue;
   activity_updated_at: Date;
 };
+
+export const WORKOUT_CARD_SELECT = {
+  id: true,
+  user_id: true,
+  started_at: true,
+  ended_at: true,
+  title: true,
+  activity_data: true,
+  photo_id: true,
+  comments_data: true,
+  activity_updated_at: true,
+} as const;
+
+export function parseWorkoutCommentsData(raw: unknown): WorkoutCommentsData {
+  if (!isRecord(raw)) {
+    return {};
+  }
+  const result: WorkoutCommentsData = {};
+  if (isRecord(raw.likes)) {
+    const likes: Record<string, boolean> = {};
+    for (const [userId, value] of Object.entries(raw.likes)) {
+      if (value === true) {
+        likes[userId] = true;
+      }
+    }
+    if (Object.keys(likes).length > 0) {
+      result.likes = likes;
+    }
+  }
+  if (isRecord(raw.comments)) {
+    const comments: Record<string, PostCommentNode> = {};
+    for (const [key, nodeRaw] of Object.entries(raw.comments)) {
+      const node = parseCommentNode(nodeRaw);
+      if (node) {
+        comments[key] = node;
+      }
+    }
+    if (Object.keys(comments).length > 0) {
+      result.comments = comments;
+    }
+  }
+  return result;
+}
+
+function parseCommentNode(raw: unknown): PostCommentNode | null {
+  if (!isRecord(raw)) {
+    return null;
+  }
+  if (typeof raw.username !== "string" || typeof raw.user_id !== "string" || typeof raw.text !== "string") {
+    return null;
+  }
+  const replies: Record<string, PostCommentNode> = {};
+  if (isRecord(raw.replies)) {
+    for (const [key, child] of Object.entries(raw.replies)) {
+      const parsed = parseCommentNode(child);
+      if (parsed) {
+        replies[key] = parsed;
+      }
+    }
+  }
+  return {
+    username: raw.username,
+    user_id: raw.user_id,
+    text: raw.text,
+    replies,
+    ...(raw.deleted === true ? { deleted: true } : {}),
+  };
+}
+
+export async function canViewerAccessWorkout(input: {
+  viewerUserId: string;
+  workoutUserId: string;
+}): Promise<boolean> {
+  if (input.viewerUserId === input.workoutUserId) {
+    return true;
+  }
+
+  const shared = await prisma.workout_group_memberships.findFirst({
+    where: {
+      user_id: input.viewerUserId,
+      accepted: true,
+      workout_groups: {
+        workout_group_memberships: {
+          some: {
+            user_id: input.workoutUserId,
+            accepted: true,
+          },
+        },
+      },
+    },
+    select: { id: true },
+  });
+  return Boolean(shared);
+}
 
 type UserLite = {
   id: string;
@@ -305,6 +402,7 @@ export async function serializeWorkoutCards(
       activity_data: parseWorkoutActivityData(row.activity_data),
       photo_id: row.photo_id,
       photo_url: row.photo_id ? photoUrls.get(row.photo_id) ?? null : null,
+      comments_data: parseWorkoutCommentsData(row.comments_data),
       activity_updated_at: row.activity_updated_at.toISOString(),
       is_active: isActive && now - row.activity_updated_at.getTime() < WORKOUT_AUTO_END_MS,
     };
@@ -496,16 +594,7 @@ export async function listWorkoutsPage(input: {
     },
     orderBy: [{ started_at: "desc" }, { id: "desc" }],
     take: limit + 1,
-    select: {
-      id: true,
-      user_id: true,
-      started_at: true,
-      ended_at: true,
-      title: true,
-      activity_data: true,
-      photo_id: true,
-      activity_updated_at: true,
-    },
+    select: WORKOUT_CARD_SELECT,
   });
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];

@@ -205,21 +205,9 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg">
-      <div className="flex items-center justify-between border-b border-border px-4 py-3">
-        <div className="flex items-center gap-2">
-          <WorkoutsIcon className="h-5 w-5 text-foreground" />
-          <h1 className="text-lg font-semibold text-foreground">Workouts</h1>
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          className="inline-flex items-center gap-1.5"
-          onClick={() => createGroupModal.open()}
-        >
-          <AddIcon className="h-4 w-4" />
-          Group
-        </Button>
+      <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+        <WorkoutsIcon className="h-5 w-5 text-foreground" />
+        <h1 className="text-lg font-semibold text-foreground">Workouts</h1>
       </div>
 
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4">
@@ -304,6 +292,7 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
           items={myWorkouts}
           nextCursor={myCursor}
           feedKind="mine"
+          currentUserId={currentUserId}
           onOpenWorkout={() => undefined}
           onItemsChange={(items, nextCursor) => {
             setMyWorkouts(items);
@@ -345,6 +334,7 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
                 nextCursor={group.feed.next_cursor}
                 feedKind="group"
                 workoutGroupId={group.id}
+                currentUserId={currentUserId}
                 emptyLabel="No group workouts yet"
                 headerAction={
                   <IconButton
@@ -375,6 +365,19 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
             )}
           </div>
         ))}
+
+        <div className="flex justify-center pb-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="inline-flex items-center gap-1.5"
+            onClick={() => createGroupModal.open()}
+          >
+            <AddIcon className="h-4 w-4" />
+            Group
+          </Button>
+        </div>
 
         {statusMessage ? <p className="text-sm text-danger">{statusMessage}</p> : null}
       </div>

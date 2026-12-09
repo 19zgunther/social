@@ -9,6 +9,7 @@ import {
   listWorkoutsPage,
   loadUsersByIds,
   serializeWorkoutCards,
+  WORKOUT_CARD_SELECT,
 } from "@/app/lib/workouts/workoutHelpers";
 import type { WorkoutHomeResponse } from "@/app/types/interfaces";
 
@@ -26,16 +27,7 @@ export async function POST(request: Request) {
         user_id: authResult.user_id,
         ended_at: null,
       },
-      select: {
-        id: true,
-        user_id: true,
-        started_at: true,
-        ended_at: true,
-        title: true,
-        activity_data: true,
-        photo_id: true,
-        activity_updated_at: true,
-      },
+      select: WORKOUT_CARD_SELECT,
     });
 
     const usersById = await loadUsersByIds([authResult.user_id]);

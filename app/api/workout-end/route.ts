@@ -7,6 +7,7 @@ import {
   loadUsersByIds,
   parseWorkoutActivityData,
   serializeWorkoutCards,
+  WORKOUT_CARD_SELECT,
 } from "@/app/lib/workouts/workoutHelpers";
 import { notifyGroupsWorkoutEnded } from "@/app/lib/workouts/workoutNotify";
 import type { WorkoutEndRequest, WorkoutEndResponse } from "@/app/types/interfaces";
@@ -33,16 +34,7 @@ export async function POST(request: Request) {
         id: workoutId,
         user_id: authResult.user_id,
       },
-      select: {
-        id: true,
-        user_id: true,
-        started_at: true,
-        ended_at: true,
-        title: true,
-        activity_data: true,
-        photo_id: true,
-        activity_updated_at: true,
-      },
+      select: WORKOUT_CARD_SELECT,
     });
     if (!existing) {
       return NextResponse.json(
@@ -89,16 +81,7 @@ export async function POST(request: Request) {
         ended_at: endedAt,
         title,
       },
-      select: {
-        id: true,
-        user_id: true,
-        started_at: true,
-        ended_at: true,
-        title: true,
-        activity_data: true,
-        photo_id: true,
-        activity_updated_at: true,
-      },
+      select: WORKOUT_CARD_SELECT,
     });
 
     const usersById = await loadUsersByIds([authResult.user_id]);
