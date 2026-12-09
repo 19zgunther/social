@@ -88,7 +88,18 @@ export function filterMentionCandidates<T extends { username: string }>(
   const filtered = normalized
     ? candidates.filter((candidate) => candidate.username.toLowerCase().includes(normalized))
     : [...candidates];
-  return filtered.sort((a, b) => a.username.localeCompare(b.username, undefined, { sensitivity: "base" }));
+  return filtered.sort((a, b) => {
+    const aName = a.username.toLowerCase();
+    const bName = b.username.toLowerCase();
+    if (normalized) {
+      const aRank = aName === normalized ? 0 : aName.startsWith(normalized) ? 1 : 2;
+      const bRank = bName === normalized ? 0 : bName.startsWith(normalized) ? 1 : 2;
+      if (aRank !== bRank) {
+        return aRank - bRank;
+      }
+    }
+    return aName.localeCompare(bName, undefined, { sensitivity: "base" });
+  });
 }
 
 export { MENTION_IN_TEXT_RE };
