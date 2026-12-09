@@ -145,6 +145,9 @@ export default function WorkoutCardView({
           alt=""
           className="h-full w-full object-cover"
         />
+      ) : card.photo_url ? (
+        // eslint-disable-next-line @next/next/no-img-element -- stock photos served from authenticated app API
+        <img src={card.photo_url} alt="" className="h-full w-full object-cover" />
       ) : (
         <div className="flex h-full w-full items-center justify-center text-muted">
           <WorkoutsIcon className="h-8 w-8 opacity-50" />

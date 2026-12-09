@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Loader from "@/app/components/Loader";
 import { MoreIcon, AddIcon, WorkoutsIcon } from "@/app/components/Icons";
 import ActiveWorkoutEditor from "@/app/components/workouts/ActiveWorkoutEditor";
+import StartWorkoutButton from "@/app/components/workouts/StartWorkoutButton";
 import WorkoutFeedRow from "@/app/components/workouts/WorkoutFeedRow";
 import WorkoutMaxWeightChart from "@/app/components/workouts/WorkoutMaxWeightChart";
 import {
@@ -219,15 +220,10 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
             onUpdated={onActiveWorkoutUpdated}
           />
         ) : (
-          <button
-            type="button"
+          <StartWorkoutButton
             disabled={isMutating}
             onClick={() => void onStartWorkout()}
-            className="flex h-[33dvh] w-full flex-col items-center justify-center gap-4 rounded-2xl bg-accent px-4 transition hover:brightness-110 disabled:opacity-60"
-          >
-            <WorkoutsIcon className="h-20 w-20 text-on-accent" strokeWidth={1.5} />
-            <span className="text-2xl font-semibold text-on-accent">Start Workout</span>
-          </button>
+          />
         )}
 
         {!activeWorkout ? (

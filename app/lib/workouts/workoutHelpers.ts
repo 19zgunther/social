@@ -1,5 +1,10 @@
 import { Prisma } from "@/app/generated/prisma/client";
 import { getSignedMainBucketImageUrl } from "@/app/api/server_file_storage_utils";
+import {
+  defaultWorkoutImageUrl,
+  listDefaultWorkoutImageKeys,
+  pickDefaultWorkoutImageKeyFromList,
+} from "@/app/lib/defaultWorkoutImages";
 import { getWorkoutExercise } from "@/app/lib/workoutExercises";
 import { prisma } from "@/app/lib/prisma";
 import type {
@@ -386,10 +391,19 @@ export async function serializeWorkoutCards(
   const profileUrls = await signProfileUrls([...usersById.values()]);
   const photoUrls = await signPhotoUrls(rows);
   const now = Date.now();
+  const stockPhotoKeys = await listDefaultWorkoutImageKeys();
   return rows.map((row) => {
     const user = usersById.get(row.user_id);
     const endedAt = row.ended_at;
     const isActive = !endedAt;
+    const stockKey = row.photo_id
+      ? null
+      : pickDefaultWorkoutImageKeyFromList(row.id, stockPhotoKeys);
+    const photoUrl = row.photo_id
+      ? photoUrls.get(row.photo_id) ?? null
+      : stockKey
+        ? defaultWorkoutImageUrl(stockKey)
+        : null;
     return {
       id: row.id,
       user_id: row.user_id,
@@ -401,7 +415,7 @@ export async function serializeWorkoutCards(
       title: row.title,
       activity_data: parseWorkoutActivityData(row.activity_data),
       photo_id: row.photo_id,
-      photo_url: row.photo_id ? photoUrls.get(row.photo_id) ?? null : null,
+      photo_url: photoUrl,
       comments_data: parseWorkoutCommentsData(row.comments_data),
       activity_updated_at: row.activity_updated_at.toISOString(),
       is_active: isActive && now - row.activity_updated_at.getTime() < WORKOUT_AUTO_END_MS,
