@@ -4,6 +4,8 @@ import { authCheck } from "@/app/api/auth_utils";
 import { prisma } from "@/app/lib/prisma";
 import { sendPushToUsers } from "@/app/lib/push_notifications";
 import { isEmojiOnlyText, sanitizeNotificationText } from "@/app/lib/notification_text";
+import { notifyMentionedUsers } from "@/app/lib/mentionNotify";
+import { loadAcceptedFriendIds } from "@/app/lib/acceptedFriendIds";
 import { canViewerAccessPost } from "@/app/lib/postVisibility";
 import { sanitizePostDataForViewer } from "@/app/lib/polls";
 
@@ -193,10 +195,24 @@ export async function POST(request: Request) {
       };
     });
 
+    const friendIds = await loadAcceptedFriendIds(authResult.user_id);
+    const mentionedUserIds = await notifyMentionedUsers({
+      text: message,
+      actorUserId: authResult.user_id,
+      actorUsername: authResult.username,
+      allowedUserIds: friendIds,
+      url: "/?tab=feed",
+    });
+    const mentionedSet = new Set(mentionedUserIds);
+
     // Send a push notification to the recipient of the comment (either the post owner or the comment author)
     const notificationRecipientUserId =
       parentPath.length === 0 ? updated.created_by : replyTargetAuthorUserId;
-    if (notificationRecipientUserId && notificationRecipientUserId !== authResult.user_id) {
+    if (
+      notificationRecipientUserId &&
+      notificationRecipientUserId !== authResult.user_id &&
+      !mentionedSet.has(notificationRecipientUserId)
+    ) {
       const isReaction = isEmojiOnlyText(message);
       const sanitizedMessage = sanitizeNotificationText(message);
       const previewSource = sanitizedMessage || (isReaction ? "Reacted" : "Sent a reply");

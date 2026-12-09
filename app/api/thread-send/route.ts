@@ -6,6 +6,7 @@ import { Prisma } from "@/app/generated/prisma/client";
 import { publishThreadMessagePosted } from "@/app/lib/sync";
 import { sendPushToUsers } from "@/app/lib/push_notifications";
 import { sanitizeNotificationText } from "@/app/lib/notification_text";
+import { notifyMentionedUsers } from "@/app/lib/mentionNotify";
 import { createMainBucketImageAccessGrantAsync } from "@/app/api/image_access_grant";
 import { uploadImageToMainBucket } from "@/app/api/server_file_storage_utils";
 import { logErrorDump } from "@/app/lib/errorLog";
@@ -218,15 +219,30 @@ export async function POST(request: Request) {
 
     const recipientUserIds = threadMemberUserIds.filter((userId) => userId !== authResult.user_id);
     const shouldSendPush = Boolean(text || imageId);
-    if (recipientUserIds.length > 0 && shouldSendPush) {
+    const threadUrl = `/?tab=messages&thread_id=${encodeURIComponent(thread.id)}`;
+    const memberIdSet = new Set(threadMemberUserIds);
+    const mentionedUserIds =
+      text && shouldSendPush
+        ? await notifyMentionedUsers({
+            text,
+            actorUserId: authResult.user_id,
+            actorUsername: authResult.username,
+            allowedUserIds: memberIdSet,
+            url: threadUrl,
+            thread_id: thread.id,
+          })
+        : [];
+    const mentionedSet = new Set(mentionedUserIds);
+    const nonMentionedRecipients = recipientUserIds.filter((userId) => !mentionedSet.has(userId));
+    if (nonMentionedRecipients.length > 0 && shouldSendPush) {
       const sanitizedText = sanitizeNotificationText(text);
       const previewText = sanitizedText || (imageId ? "Sent a photo" : "Sent a message");
       void sendPushToUsers({
-        recipientUserIds,
+        recipientUserIds: nonMentionedRecipients,
         payload: {
           title: `${authResult.username} in ${thread.name}`,
           body: previewText,
-          url: `/?tab=messages&thread_id=${encodeURIComponent(thread.id)}`,
+          url: threadUrl,
           thread_id: thread.id,
         },
       }).catch((error) => {

@@ -32,6 +32,11 @@ import {
   threadMessageBubbleShellClassName,
   threadMessageBubbleShellStyle,
 } from "@/app/components/ThreadMessageBubbleContent";
+import MentionComposer from "@/app/components/utils/MentionComposer";
+import {
+  primeMentionUsernameCache,
+  resolveMentionUsernameToUserId,
+} from "@/app/lib/mentionResolveClient";
 import {
   ApiError,
   ImageOverlayData,
@@ -66,7 +71,8 @@ type ThreadProps = {
   onBack: () => void;
   setThreadSettingsOpen: () => void;
   selectedThread: ThreadItem;
-  setSelectedThread: (value: SetStateAction<ThreadItem | null>) => void
+  setSelectedThread: (value: SetStateAction<ThreadItem | null>) => void;
+  onViewUserProfile?: (userId: string) => void;
 };
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -222,6 +228,7 @@ export default function Thread({
   setThreadSettingsOpen,
   selectedThread,
   setSelectedThread,
+  onViewUserProfile,
 }: ThreadProps) {
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [messageDraft, setMessageDraft] = useState("");
@@ -505,6 +512,12 @@ export default function Thread({
         const membersPayload = (await membersResponse.json()) as ThreadMembersResponse;
         if (!isCancelled) {
           setMembers(membersPayload.members);
+          primeMentionUsernameCache(
+            membersPayload.members.map((member) => ({
+              user_id: member.user_id,
+              username: member.username,
+            })),
+          );
           setSelectedThread((previousThread: ThreadItem | null) => {
             if (!previousThread) {
               return previousThread;
@@ -1365,6 +1378,7 @@ export default function Thread({
           message={message}
           messageImageOverlay={messageImageOverlay}
           imageInteraction="options"
+          onMentionClick={onViewUserProfile ? onMentionClick : undefined}
           onOpenImageViewer={() => {
             setImageViewer({
               signedUrl: message.image_url,
@@ -1436,6 +1450,7 @@ export default function Thread({
           message={message}
           messageImageOverlay={messageImageOverlay}
           imageInteraction="chat"
+          onMentionClick={onViewUserProfile ? onMentionClick : undefined}
           onOpenImageViewer={() => {
             setImageViewer({
               signedUrl: message.image_url,
@@ -1549,6 +1564,29 @@ export default function Thread({
     Boolean(editTargetMessageId) ||
     messageDraft.trim().length > 0 ||
     pendingPhotos.length > 0;
+  const mentionCandidates = useMemo(
+    () =>
+      members
+        .filter((member) => member.user_id !== currentUserId)
+        .map((member) => ({
+          user_id: member.user_id,
+          username: member.username,
+        })),
+    [members, currentUserId],
+  );
+  const onMentionClick = useCallback(
+    (username: string) => {
+      if (!onViewUserProfile) {
+        return;
+      }
+      void resolveMentionUsernameToUserId(username, mentionCandidates).then((userId) => {
+        if (userId) {
+          onViewUserProfile(userId);
+        }
+      });
+    },
+    [mentionCandidates, onViewUserProfile],
+  );
   const messagesRevealOffsetPx = Math.round(timestampRevealPercent * TIMESTAMP_REVEAL_MAX_PX);
 
   const handleMessageImageLoad = () => {
@@ -1620,10 +1658,12 @@ export default function Thread({
             void onSendComposerEmoji(emoji);
           }}
         />
-        <textarea
-          ref={composerTextareaRef}
+        <MentionComposer
+          as="textarea"
+          inputRef={composerTextareaRef}
           rows={1}
-          className="min-h-10 flex-1 resize-none overflow-hidden rounded-2xl border border-border bg-surface px-4 py-2 text-sm leading-normal text-foreground break-words outline-none focus:border-muted transition-[border-color] duration-200"
+          containerClassName="min-w-0 flex-1"
+          className="min-h-10 w-full resize-none overflow-hidden rounded-2xl border border-border bg-surface px-4 py-2 text-sm leading-normal text-foreground break-words outline-none focus:border-muted transition-[border-color] duration-200"
           placeholder={
             editTargetMessageId
               ? "Edit message..."
@@ -1632,7 +1672,8 @@ export default function Thread({
                 : "Type a message..."
           }
           value={messageDraft}
-          onChange={(event) => setMessageDraft(event.target.value)}
+          onValueChange={setMessageDraft}
+          candidates={mentionCandidates}
           onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
             if (event.key !== "Enter" || (!event.metaKey && !event.ctrlKey)) {
               return;

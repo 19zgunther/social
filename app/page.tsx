@@ -641,6 +641,7 @@ export default function Home() {
               currentUserId={authUser.user_id}
               currentUsername={authUser.username}
               onBack={onThreadBack}
+              onViewUserProfile={onViewUserProfile}
               setThreadSettingsOpen={() => {
                 goToTab("thread_settings");
               }}

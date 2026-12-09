@@ -23,6 +23,13 @@ import {
 import { DONT_SWIPE_TABS_CLASSNAME } from "./utils/useTabNavigation";
 import { Button, IconButton, TextField } from "@/app/ui-components";
 import { formatPostText } from "@/app/components/utils/formatPostText";
+import MentionComposer from "@/app/components/utils/MentionComposer";
+import { loadMentionFriendCandidates } from "@/app/lib/mentionFriendsClient";
+import {
+  primeMentionUsernameCache,
+  resolveMentionUsernameToUserId,
+} from "@/app/lib/mentionResolveClient";
+import type { MentionCandidate } from "@/app/lib/mentionText";
 import { hasCongratsComment } from "@/app/lib/congratsComment";
 import PollBlock, { getPollViewerState } from "@/app/components/PollBlock";
 import TierListBlock, { getTierListViewerState } from "@/app/components/TierListBlock";
@@ -143,6 +150,7 @@ function PostSectionComponent({
   const [isUpdatingLike, setIsUpdatingLike] = useState(false);
   const [rootCommentDraft, setRootCommentDraft] = useState("");
   const [replyDraftByPath, setReplyDraftByPath] = useState<Record<string, string>>({});
+  const [mentionCandidates, setMentionCandidates] = useState<MentionCandidate[]>([]);
   const [activeReplyPath, setActiveReplyPath] = useState<string | null>(null);
   const [expandedReplyPaths, setExpandedReplyPaths] = useState<string[]>([]);
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
@@ -439,6 +447,27 @@ function PostSectionComponent({
     }
   };
 
+  const ensureMentionCandidates = () => {
+    if (mentionCandidates.length > 0) {
+      return;
+    }
+    void loadMentionFriendCandidates().then((candidates) => {
+      primeMentionUsernameCache(candidates);
+      setMentionCandidates(candidates);
+    });
+  };
+
+  const onMentionClick = (username: string) => {
+    if (!onViewUserProfile) {
+      return;
+    }
+    void resolveMentionUsernameToUserId(username, mentionCandidates).then((userId) => {
+      if (userId) {
+        onViewUserProfile(userId);
+      }
+    });
+  };
+
   const onSubmitComment = async (parentPath: string[], emoji?: string, reactionFlyId?: number) => {
     const pathKey = parentPath.join(COMMENT_PATH_SEPARATOR);
     const draft = parentPath.length === 0 ? rootCommentDraft : replyDraftByPath[pathKey] ?? "";
@@ -673,7 +702,9 @@ function PostSectionComponent({
             <div className="min-w-0 flex-1 break-words">
               <span className="font-semibold text-foreground/90">{comment.username || comment.user_id}</span>
               {" "}
-              <span className="whitespace-pre-wrap">{formatPostText(comment.text)}</span>
+              <span className="whitespace-pre-wrap">
+                {formatPostText(comment.text, onViewUserProfile ? onMentionClick : undefined)}
+              </span>
             </div>
             {canDeleteComment ? (
               <button
@@ -742,10 +773,15 @@ function PostSectionComponent({
 
         {isReplyInputOpen ? (
           <div className="mt-1 flex items-center gap-2 ml-10">
-            <TextField
+            <MentionComposer
               value={replyDraft}
-              onChange={(event) => setReplyDraftByPath((previous) => ({ ...previous, [pathKey]: event.target.value }))}
+              onValueChange={(nextValue) =>
+                setReplyDraftByPath((previous) => ({ ...previous, [pathKey]: nextValue }))
+              }
+              candidates={mentionCandidates}
+              onMentionOpen={ensureMentionCandidates}
               placeholder={`Replying to ${replyTargetDisplayName}...`}
+              containerClassName="flex-1"
               className="flex-1"
             />
             <IconButton
@@ -1004,7 +1040,9 @@ function PostSectionComponent({
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               {post.text.trim() ? (
-                <div className="whitespace-pre-wrap text-sm text-foreground break-words">{formatPostText(post.text)}</div>
+                <div className="whitespace-pre-wrap text-sm text-foreground break-words">
+                  {formatPostText(post.text, onViewUserProfile ? onMentionClick : undefined)}
+                </div>
               ) : (
                 <p className="text-sm text-muted italic">No text</p>
               )}
@@ -1114,11 +1152,14 @@ function PostSectionComponent({
 
             {/** Add Comment Input */}
             <div className="flex items-center gap-2">
-              <TextField
+              <MentionComposer
                 value={rootCommentDraft}
-                onChange={(event) => setRootCommentDraft(event.target.value)}
+                onValueChange={setRootCommentDraft}
+                candidates={mentionCandidates}
+                onMentionOpen={ensureMentionCandidates}
                 placeholder="Add a comment..."
                 disabled={disableCommentSendInput}
+                containerClassName="flex-1"
                 className="flex-1"
               />
               <IconButton

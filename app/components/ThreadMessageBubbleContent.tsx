@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from "react";
 import CachedImage from "@/app/components/utils/CachedImage";
+import { CHAT_MENTION_CLASS_NAME } from "@/app/components/utils/formatMentions";
 import { linkifyHttpsText } from "@/app/components/utils/linkifyHttpsText";
 import {
   customEmojiUuidFromToken,
@@ -18,6 +19,7 @@ type ThreadMessageBubbleContentProps = {
   imageInteraction: ThreadMessageBubbleImageInteraction;
   onOpenImageViewer: () => void;
   onImageLoaded?: () => void;
+  onMentionClick?: (username: string) => void;
 };
 
 export function ThreadMessageBubbleContent({
@@ -26,6 +28,7 @@ export function ThreadMessageBubbleContent({
   imageInteraction,
   onOpenImageViewer,
   onImageLoaded,
+  onMentionClick,
 }: ThreadMessageBubbleContentProps) {
   const hasText = message.text.trim().length > 0;
   const hasImage = Boolean(
@@ -50,7 +53,9 @@ export function ThreadMessageBubbleContent({
             {message.text.trim()}
           </p>
         ) : (
-          <p className="break-words whitespace-pre-wrap [-webkit-touch-callout:none]">{linkifyHttpsText(message.text)}</p>
+          <p className="break-words whitespace-pre-wrap [-webkit-touch-callout:none]">
+            {linkifyHttpsText(message.text, "u", CHAT_MENTION_CLASS_NAME, onMentionClick)}
+          </p>
         )
       ) : null}
       {hasImage ? (
