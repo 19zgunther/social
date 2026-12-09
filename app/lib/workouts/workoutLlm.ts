@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import { getWorkoutExercise } from "@/app/lib/workoutExercises";
 import {
   countWorkoutDays,
+  daysSincePreviousWorkout,
   parseWorkoutActivityData,
   summarizeWorkoutTotals,
   workoutOverviewText,
@@ -10,13 +11,77 @@ import type { WorkoutActivityData } from "@/app/types/interfaces";
 
 const OPENAI_MODEL = "gpt-4o-mini";
 
+const KEYWORDS_TO_USE = [
+  "big",
+  "huuuge",
+  "massive",
+  "hot",
+  "sexy",
+  "ripped",
+  "yoinked",
+  "skinny",
+  "trim",
+  "strong",
+  "fit",
+  "gainz",
+  "gains",
+  "bonking",
+  "fighting demons",
+  "swole",
+  "whey protein",
+  "Wheymen",
+  "Reps4Jesus",
+  "Marilyn MonSwole",
+  "Lift of the Dead",
+  "Biclops",
+  "Quadzilla",
+  "Mt. Bicepius",
+  "Traptimus Prime",
+  "Swolezilla",
+  "Mr. Big",
+  "Lady Macbuff",
+  "SUPERSET",
+  "Swole Team 6",
+  "LIGHTWEIGHT BABY",
+  "Witness the Fitness",
+  "Donald Pump",
+  "Swolebraham Lincoln",
+  "George Push",
+  "BarRacked Obama",
+  "Strong F. Kennedy",
+  "Tyrannosaurus Flex",
+  "Gaindhi",
+  "Notre Gainz University",
+  "Jacked Sabbath",
+  "Shred Zeppelin",
+  "Bisaac Newton",
+  "Empire Lifts Back",
+  "Father forgive me for these gains I am about to receive",
+  "Gaindalf The Whey",
+  "Brodo Bagains",
+  "Legolats",
+  "Gainli",
+  "Broromir",
+  "Samwise Gaingee",
+  "Benchedikt Cumberbench",
+  "Welcome to Biami",
+  "Oh sorry couldn't see you over my Pump",
+  "don't spot me watch me",
+  "I'm a world renowned masstrophysicist",
+  "time to hit chest like King Kong with angina",
+];
+
 const START_MESSAGE_IDEAS = [
-  "<user> is getting big",
-  "<user> won't be small anymore",
-  "<user> is getting hot",
-  "<user> is pumping iron",
+  "<user> won't be <small/chubby/rotund> anymore.",
+  "<user> is getting <big/huuuge/massive/hot/sexy/ripped/yoinked/skinny/trim/etc>",
+  "<user> is pumping <iron/weights/tons>",
+  "<user> is pumping <tons/lots> more than you",
+  "<user> is lifting <big/heavy/massive/etc> today",
   "<user> is making themselves better",
   "<user> is fixing their depression NOW.",
+  "<user> is getting their grind on. Why haven't you yet <today/this week/this month>?",
+  "<user>'s working on their summer bod. Are you gonna start or have another slice of pizza?",
+  "<user>'s working towards their goals."
 ];
 
 const END_MESSAGE_IDEAS = [
@@ -25,6 +90,19 @@ const END_MESSAGE_IDEAS = [
   "<user> pumped <n> lbs",
   "<user> yeeted <n> lbs of metal around",
   "<user> got strong. Are you gonna pick up the slack?",
+  "<user> is killing it with <n> lbs pumped. Do you want to stay small?",
+  "<user> just moved <n> lbs. Your couch called — it's lonely without you.",
+  "<user> crushed <n> sets. Meanwhile you're crushing snacks.",
+  "<user> ran <n> miles. Your excuses ran out weeks ago.",
+  "<user> left it all in the gym. You left it all in the fridge.",
+  "<user> deadlifted their feelings away. Have you tried that?",
+  "<user> just outworked your whole week in one session.",
+  "<user> hit <n> lbs. Touch grass? Nah. Touch iron.",
+  "<user> finished strong. Your 'I'll start Monday' energy is showing.",
+  "<user> benched more than your willpower.",
+  "<user> put up <n> lbs. Put your phone down and join them.",
+  "<user> sweat for gains. You sweat for nothing. Fix it.",
+  "<user> just leveled up. You're still on the tutorial.",
 ];
 
 function fallbackStartBody(username: string): string {
@@ -130,6 +208,7 @@ export async function generateWorkoutStartNotification(input: {
     "Write a short push notification body for another user about someone starting a workout.",
     `Username: ${input.username}`,
     `Example styles: ${START_MESSAGE_IDEAS.join(" | ")}`,
+    `Optional keywords/phrases to weave in: ${KEYWORDS_TO_USE.join(", ")}`,
     `Actor workout days last week/month: ${actorWeek}/${actorMonth}`,
     `Recipient workout days last week/month: ${recipientWeek}/${recipientMonth}`,
     "Keep it under 100 characters. Do not include the word Notification.",
@@ -161,6 +240,7 @@ export async function generateWorkoutEndNotification(input: {
     "Write a short push notification body for another user about someone ending a workout.",
     `Username: ${input.username}`,
     `Example styles: ${END_MESSAGE_IDEAS.join(" | ")}`,
+    `Optional keywords/phrases to weave in: ${KEYWORDS_TO_USE.join(", ")}`,
     `Totals: lifted=${Math.round(totals.totalLiftedLbs)} lbs, distance=${totals.totalDistanceMiles.toFixed(1)} mi, overview=${workoutOverviewText(input.activity)}`,
     `Full workout:\n${formatActivityForPrompt(input.activity)}`,
     `Actor workout days last week/month: ${actorWeek}/${actorMonth}`,
@@ -183,18 +263,25 @@ export async function generateWorkoutTitle(input: {
   const monthAgo = new Date();
   monthAgo.setMonth(monthAgo.getMonth() - 1);
   const totals = summarizeWorkoutTotals(activity);
-  const [actorWeek, actorMonth] = await Promise.all([
+  const [actorWeek, actorMonth, daysSinceLast] = await Promise.all([
     countWorkoutDays(input.actorUserId, weekAgo),
     countWorkoutDays(input.actorUserId, monthAgo),
+    daysSincePreviousWorkout(input.actorUserId),
   ]);
+  const daysSinceLastLabel =
+    daysSinceLast === null ? "first workout ever" : `${daysSinceLast} days since last workout`;
 
   const prompt = [
-    "Write a short workout title (not a push notification). Punchy, like the end-workout ideas.",
+    "Write a short workout title (not a push notification). Punchy, silly, like the end-workout ideas.",
+    "These are supposed to be a bit comical and silly, and can be a bit mean-spirited for the joke.",
+    "For example, if the user hasn't worked out in a while, poke fun at them for not working out in n days or being lazy and they need to get on the grind and such",
     `Username: ${input.username}`,
     `Example styles: ${END_MESSAGE_IDEAS.join(" | ")}`,
+    `Optional keywords/phrases to weave in: ${KEYWORDS_TO_USE.join(", ")}`,
     `Totals: lifted=${Math.round(totals.totalLiftedLbs)} lbs, distance=${totals.totalDistanceMiles.toFixed(1)} mi`,
     `Full workout:\n${formatActivityForPrompt(activity)}`,
     `Actor workout days last week/month: ${actorWeek}/${actorMonth}`,
+    `Actor: ${daysSinceLastLabel}`,
     "Keep it under 60 characters. No quotes.",
   ].join("\n");
 

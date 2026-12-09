@@ -564,6 +564,21 @@ export async function countWorkoutDays(userId: string, since: Date): Promise<num
   return days.size;
 }
 
+/** Days since the workout before the most recent one (null if this is their first). */
+export async function daysSincePreviousWorkout(userId: string): Promise<number | null> {
+  const workouts = await prisma.workouts.findMany({
+    where: { user_id: userId },
+    orderBy: { started_at: "desc" },
+    take: 2,
+    select: { started_at: true },
+  });
+  const previous = workouts[1];
+  if (!previous) {
+    return null;
+  }
+  return Math.floor((Date.now() - previous.started_at.getTime()) / (1000 * 60 * 60 * 24));
+}
+
 export async function loadUsersByIds(userIds: string[]): Promise<Map<string, UserLite>> {
   const unique = Array.from(new Set(userIds.filter(Boolean)));
   const map = new Map<string, UserLite>();
