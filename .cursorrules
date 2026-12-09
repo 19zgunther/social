@@ -15,3 +15,9 @@
 
 # How To Review Code:
 - If a user asks you to 'review', first read REVIEW.md
+- Provide review as a numbered list of concerns/comments
+
+# How to write code / features:
+- Prio asking questions. If something is unclear, ask the user.
+- If you are writing code and hit a blocker or have a new question - ask the user.
+- When asking for clarifications/questions, ask all in a single numbered list. List items can have suggested answers (in format 1.a, 1.b, 1.c ...) if you want (but don't have to have them).
