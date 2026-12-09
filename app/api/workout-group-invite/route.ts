@@ -81,7 +81,7 @@ export async function POST(request: Request) {
           invited_at: now,
           accepted: null,
           accepted_at: null,
-          wants_to_receive_notifications: true,
+          notification_preference: "all",
         })),
       });
 

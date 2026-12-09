@@ -11,7 +11,27 @@ import { Button, TextField } from "@/app/ui-components";
 import type {
   WorkoutGroupDetail,
   WorkoutGroupSummary,
+  WorkoutNotificationPreference,
 } from "@/app/types/interfaces";
+
+const NOTIFICATION_CYCLE: WorkoutNotificationPreference[] = ["off", "few", "all"];
+
+function nextNotificationPreference(
+  current: WorkoutNotificationPreference | undefined,
+): WorkoutNotificationPreference {
+  const index = NOTIFICATION_CYCLE.indexOf(current ?? "all");
+  return NOTIFICATION_CYCLE[(index + 1) % NOTIFICATION_CYCLE.length] ?? "all";
+}
+
+function notificationPreferenceLabel(value: WorkoutNotificationPreference | undefined): string {
+  if (value === "off") {
+    return "Off";
+  }
+  if (value === "few") {
+    return "Few";
+  }
+  return "All";
+}
 
 type CreateGroupModalProps = {
   isPresented: boolean;
@@ -330,7 +350,7 @@ export function ManageWorkoutGroupModal({
     try {
       const response = await postWithAuth("/api/workout-group-set-notifications", {
         workout_group_id: group.id,
-        wants_to_receive_notifications: !detail.wants_to_receive_notifications,
+        notification_preference: nextNotificationPreference(detail.notification_preference),
       });
       if (!response.ok) {
         setStatusMessage(await readErrorMessage(response));
@@ -382,7 +402,7 @@ export function ManageWorkoutGroupModal({
         >
           <span>Notifications</span>
           <span className="text-muted">
-            {detail?.wants_to_receive_notifications !== false ? "On" : "Off"}
+            {notificationPreferenceLabel(detail?.notification_preference)}
           </span>
         </button>
 

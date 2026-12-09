@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS "workout_group_memberships" (
   "invited_at" TIMESTAMPTZ(6) NOT NULL DEFAULT now(),
   "accepted" BOOLEAN,
   "accepted_at" TIMESTAMPTZ(6),
-  "wants_to_receive_notifications" BOOLEAN NOT NULL DEFAULT true,
+  "notification_preference" TEXT NOT NULL DEFAULT 'all',
   CONSTRAINT "workout_group_memberships_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "workout_group_memberships_workout_group_id_fkey"
     FOREIGN KEY ("workout_group_id") REFERENCES "workout_groups" ("id") ON DELETE CASCADE ON UPDATE NO ACTION,

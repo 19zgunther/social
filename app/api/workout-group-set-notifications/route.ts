@@ -5,7 +5,10 @@ import { buildGroupDetail } from "@/app/lib/workouts/workoutHelpers";
 import type {
   WorkoutGroupSetNotificationsRequest,
   WorkoutGroupSetNotificationsResponse,
+  WorkoutNotificationPreference,
 } from "@/app/types/interfaces";
+
+const VALID_PREFERENCES = new Set<WorkoutNotificationPreference>(["off", "few", "all"]);
 
 export async function POST(request: Request) {
   const authResult = authCheck(request);
@@ -16,12 +19,13 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as WorkoutGroupSetNotificationsRequest;
     const groupId = body.workout_group_id?.trim();
-    if (!groupId || typeof body.wants_to_receive_notifications !== "boolean") {
+    const preference = body.notification_preference;
+    if (!groupId || !preference || !VALID_PREFERENCES.has(preference)) {
       return NextResponse.json(
         {
           error: {
             code: "invalid_request",
-            message: "workout_group_id and wants_to_receive_notifications are required.",
+            message: "workout_group_id and notification_preference (off|few|all) are required.",
           },
         },
         { status: 400 },
@@ -45,7 +49,7 @@ export async function POST(request: Request) {
     await prisma.workout_group_memberships.update({
       where: { id: membership.id },
       data: {
-        wants_to_receive_notifications: body.wants_to_receive_notifications,
+        notification_preference: preference,
       },
     });
 

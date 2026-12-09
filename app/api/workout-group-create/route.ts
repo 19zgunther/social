@@ -60,7 +60,7 @@ export async function POST(request: Request) {
               invited_at: now,
               accepted: true,
               accepted_at: now,
-              wants_to_receive_notifications: true,
+              notification_preference: "all",
             },
             ...inviteUserIds.map((userId) => ({
               user_id: userId,
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
               invited_at: now,
               accepted: null as boolean | null,
               accepted_at: null as Date | null,
-              wants_to_receive_notifications: true,
+              notification_preference: "all",
             })),
           ],
         },

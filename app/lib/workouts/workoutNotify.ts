@@ -6,7 +6,10 @@ import {
 } from "@/app/lib/workouts/workoutLlm";
 import type { WorkoutActivityData } from "@/app/types/interfaces";
 
-async function loadNotifiableGroupMemberIds(actorUserId: string): Promise<string[]> {
+async function loadNotifiableGroupMemberIds(
+  actorUserId: string,
+  kind: "start" | "end",
+): Promise<string[]> {
   const actorMemberships = await prisma.workout_group_memberships.findMany({
     where: {
       user_id: actorUserId,
@@ -19,36 +22,27 @@ async function loadNotifiableGroupMemberIds(actorUserId: string): Promise<string
     return [];
   }
 
+  const allowedPreferences = kind === "start" ? ["all"] : ["all", "few"];
   const recipients = await prisma.workout_group_memberships.findMany({
     where: {
       workout_group_id: { in: groupIds },
       accepted: true,
       user_id: { not: actorUserId },
-      OR: [
-        { wants_to_receive_notifications: true },
-        // Prisma can't express "null means true" easily; column is non-null default true.
-      ],
+      notification_preference: { in: allowedPreferences },
     },
     select: {
       user_id: true,
-      wants_to_receive_notifications: true,
     },
   });
 
-  const ids = new Set<string>();
-  for (const row of recipients) {
-    if (row.wants_to_receive_notifications !== false) {
-      ids.add(row.user_id);
-    }
-  }
-  return [...ids];
+  return [...new Set(recipients.map((row) => row.user_id))];
 }
 
 export async function notifyGroupsWorkoutStarted(input: {
   actorUserId: string;
   username: string;
 }): Promise<void> {
-  const recipientIds = await loadNotifiableGroupMemberIds(input.actorUserId);
+  const recipientIds = await loadNotifiableGroupMemberIds(input.actorUserId, "start");
   if (recipientIds.length === 0) {
     return;
   }
@@ -81,7 +75,7 @@ export async function notifyGroupsWorkoutEnded(input: {
   username: string;
   activity: WorkoutActivityData;
 }): Promise<void> {
-  const recipientIds = await loadNotifiableGroupMemberIds(input.actorUserId);
+  const recipientIds = await loadNotifiableGroupMemberIds(input.actorUserId, "end");
   console.log("workout_end_notify_recipients", {
     actorUserId: input.actorUserId,
     username: input.username,

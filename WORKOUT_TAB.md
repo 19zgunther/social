@@ -54,8 +54,11 @@ Example of endurance exercises / non-standard:
     running, biking (duration & distance)
 
 # Group Notifications & title generation
-if wants_to_receive_notifications === True || === Null:
-    if a user in the group starts or ends a workout, all other users in the group with wants_to_receive_notifications === True || === Null should get a notification saying "<user> started a workout. getting big" or "<user> ended their workout and lifted <x> pounds"
+notification_preference per membership: "off" | "few" | "all" (default "all")
+    off: no workout start/end pushes
+    few: end-workout pushes only
+    all: start + end pushes
+When a user in the group starts or ends a workout, other accepted members get a push based on their preference (e.g. "<user> started a workout. getting big" or "<user> ended their workout and lifted <x> pounds")
 Start/End Workout Notifications to other users, and to set the workout title:
     Start workout messsage ideas:
         "<user> is getting big", "<user> won't be small anymore", "<user> is getting hot", "<user> is pumping iron", "<user> is making themselves better", "<user> is fixing their depression NOW."
@@ -91,7 +94,7 @@ workout_group_membership: // relates users to workout groups, one per user in ea
     invited_at: datetime,
     accepted: bool // Set to false by default, True once they accept, or the row gets deleted if they reject / turn down the invitation
     accepted_at: datetime
-    wants_to_receive_notifications: bool // default to True (if null, assume True)
+    notification_preference: "off" | "few" | "all" // default "all"; few = end-workout only
 
 
 workouts:

@@ -1169,6 +1169,9 @@ export type WorkoutHomeResponse = {
   groups: WorkoutGroupSummary[];
 };
 
+/** off = none; few = end-workout only; all = start + end */
+export type WorkoutNotificationPreference = "off" | "few" | "all";
+
 export type WorkoutGroupMember = {
   user_id: string;
   username: string;
@@ -1178,7 +1181,7 @@ export type WorkoutGroupMember = {
   accepted_at: string | null;
   invited_by: string;
   invited_at: string;
-  wants_to_receive_notifications: boolean;
+  notification_preference: WorkoutNotificationPreference;
   is_owner: boolean;
 };
 
@@ -1190,7 +1193,7 @@ export type WorkoutGroupSummary = {
   is_owner: boolean;
   member_count: number;
   pending_invite: boolean;
-  wants_to_receive_notifications: boolean;
+  notification_preference: WorkoutNotificationPreference;
   feed: {
     items: WorkoutCard[];
     next_cursor: string | null;
@@ -1308,7 +1311,7 @@ export type WorkoutGroupRemoveMemberResponse = {
 
 export type WorkoutGroupSetNotificationsRequest = {
   workout_group_id?: string;
-  wants_to_receive_notifications?: boolean;
+  notification_preference?: WorkoutNotificationPreference;
 };
 
 export type WorkoutGroupSetNotificationsResponse = {

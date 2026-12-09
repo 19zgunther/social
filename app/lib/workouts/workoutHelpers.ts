@@ -17,6 +17,7 @@ import type {
   WorkoutGroupDetail,
   WorkoutGroupMember,
   WorkoutGroupSummary,
+  WorkoutNotificationPreference,
   WorkoutStatPoint,
   WorkoutStatsMetric,
   WorkoutSet,
@@ -640,8 +641,15 @@ type MembershipRow = {
   invited_at: Date;
   accepted: boolean | null;
   accepted_at: Date | null;
-  wants_to_receive_notifications: boolean;
+  notification_preference: string;
 };
+
+function parseNotificationPreference(value: string): WorkoutNotificationPreference {
+  if (value === "off" || value === "few" || value === "all") {
+    return value;
+  }
+  return "all";
+}
 
 export async function buildGroupDetail(
   groupId: string,
@@ -663,7 +671,7 @@ export async function buildGroupDetail(
           invited_at: true,
           accepted: true,
           accepted_at: true,
-          wants_to_receive_notifications: true,
+          notification_preference: true,
         },
       },
     },
@@ -699,7 +707,7 @@ export async function buildGroupDetail(
       accepted_at: row.accepted_at ? row.accepted_at.toISOString() : null,
       invited_by: row.invited_by,
       invited_at: row.invited_at.toISOString(),
-      wants_to_receive_notifications: row.wants_to_receive_notifications,
+      notification_preference: parseNotificationPreference(row.notification_preference),
       is_owner: row.user_id === group.created_by,
     };
   });
@@ -712,7 +720,7 @@ export async function buildGroupDetail(
     is_owner: group.created_by === viewerId,
     member_count: acceptedMembers.length,
     pending_invite: viewerMembership.accepted !== true,
-    wants_to_receive_notifications: viewerMembership.wants_to_receive_notifications,
+    notification_preference: parseNotificationPreference(viewerMembership.notification_preference),
     feed: {
       items: feedCards,
       next_cursor: feedPage.nextCursor,
@@ -729,7 +737,7 @@ export async function buildGroupSummariesForUser(
     select: {
       workout_group_id: true,
       accepted: true,
-      wants_to_receive_notifications: true,
+      notification_preference: true,
       workout_groups: {
         select: {
           id: true,
@@ -766,7 +774,7 @@ export async function buildGroupSummariesForUser(
       is_owner: group.created_by === userId,
       member_count: acceptedMemberRows.length,
       pending_invite: membership.accepted !== true,
-      wants_to_receive_notifications: membership.wants_to_receive_notifications,
+      notification_preference: parseNotificationPreference(membership.notification_preference),
       feed: {
         items: feedCards,
         next_cursor: feedPage.nextCursor,
