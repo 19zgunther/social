@@ -21,6 +21,8 @@ export const TAB_SLIDE_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 export const EDGE_SWIPE_START_THRESHOLD = 1 / 3;
 export const EDGE_SWIPE_FINISH_THRESHOLD = 0.45;
+/** Ignore tiny jitter before deciding horizontal vs vertical. */
+const EDGE_SWIPE_AXIS_LOCK_PX = 10;
 
 /** Horizontal order for slide direction. Nested tabs sit just after their parent. */
 const TAB_SLIDE_ORDER: Record<AppTab, number> = {
@@ -102,7 +104,9 @@ export function useEdgeSwipeDismiss({
   const [progress, setProgress] = useState(0);
   const [animating, setAnimating] = useState(false);
   const draggingRef = useRef(false);
+  const pendingRef = useRef(false);
   const startXRef = useRef(0);
+  const startYRef = useRef(0);
   const widthRef = useRef(1);
   const progressRef = useRef(0);
   const settleTimeoutRef = useRef<number | null>(null);
@@ -123,6 +127,7 @@ export function useEdgeSwipeDismiss({
       return;
     }
     draggingRef.current = false;
+    pendingRef.current = false;
     clearSettleTimeout();
     // Keep off-screen settle if dismiss already completed; unmount should follow.
     if (progressRef.current >= 1) {
@@ -174,8 +179,11 @@ export function useEdgeSwipeDismiss({
       if (fromLeft > rect.width * EDGE_SWIPE_START_THRESHOLD) {
         return;
       }
-      draggingRef.current = true;
+      // Wait for axis lock on move — don't steal vertical scroll yet.
+      pendingRef.current = true;
+      draggingRef.current = false;
       startXRef.current = touch.clientX;
+      startYRef.current = touch.clientY;
       widthRef.current = Math.max(rect.width, 1);
       progressRef.current = 0;
       setAnimating(false);
@@ -185,11 +193,29 @@ export function useEdgeSwipeDismiss({
   );
 
   const onTouchMove = useCallback((event: TouchEvent<HTMLElement>) => {
-    if (!draggingRef.current) {
-      return;
-    }
     const touch = event.touches[0];
     if (!touch) {
+      return;
+    }
+
+    if (pendingRef.current && !draggingRef.current) {
+      const dx = touch.clientX - startXRef.current;
+      const dy = touch.clientY - startYRef.current;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+      if (absX < EDGE_SWIPE_AXIS_LOCK_PX && absY < EDGE_SWIPE_AXIS_LOCK_PX) {
+        return;
+      }
+      // Vertical intent — abandon edge dismiss so feed/list scroll stays smooth.
+      if (absY > absX) {
+        pendingRef.current = false;
+        return;
+      }
+      pendingRef.current = false;
+      draggingRef.current = true;
+    }
+
+    if (!draggingRef.current) {
       return;
     }
     const raw = (touch.clientX - startXRef.current) / widthRef.current;
@@ -200,6 +226,10 @@ export function useEdgeSwipeDismiss({
 
   const onTouchEnd = useCallback(
     (event: TouchEvent<HTMLElement>) => {
+      if (pendingRef.current && !draggingRef.current) {
+        pendingRef.current = false;
+        return;
+      }
       if (!draggingRef.current) {
         return;
       }
@@ -211,6 +241,10 @@ export function useEdgeSwipeDismiss({
   );
 
   const onTouchCancel = useCallback(() => {
+    if (pendingRef.current && !draggingRef.current) {
+      pendingRef.current = false;
+      return;
+    }
     if (!draggingRef.current) {
       return;
     }
@@ -270,7 +304,14 @@ export function useTabNavigation({
   swipeBackOverrideRefInternal.current = swipeBackOverrideRef;
 
   const swipeStartXRef = useRef(0);
+  const swipeStartYRef = useRef(0);
   const draggingRef = useRef(false);
+  const pendingSwipeRef = useRef<{
+    direction: SlideDirection;
+    mode: "uncover" | "override";
+    from: AppTab;
+    to: AppTab;
+  } | null>(null);
   const dragDirectionRef = useRef<SlideDirection>(1);
 
   activeTabRef.current = activeTab;
@@ -314,6 +355,7 @@ export function useTabNavigation({
 
       clearTimeoutRef();
       draggingRef.current = false;
+      pendingSwipeRef.current = null;
 
       if (mode === "uncover") {
         setMotion({
@@ -383,6 +425,7 @@ export function useTabNavigation({
       if (draggingRef.current || motionRef.current) {
         return;
       }
+      pendingSwipeRef.current = null;
       const touch = event.touches[0];
       if (!touch) {
         return;
@@ -404,61 +447,80 @@ export function useTabNavigation({
       const from = activeTabRef.current;
       const hasOverride = Boolean(swipeBackOverrideRefInternal.current?.current);
 
+      // Record a pending edge swipe; commit only after axis lock confirms horizontal intent.
       if (fromLeft <= w * EDGE_SWIPE_START_THRESHOLD) {
         if (hasOverride) {
-          // Nested pane dismiss: slide only this tab, never peek a neighbor.
-          draggingRef.current = true;
-          dragDirectionRef.current = 1;
           swipeStartXRef.current = touch.clientX;
-          setMotion({
+          swipeStartYRef.current = touch.clientY;
+          pendingSwipeRef.current = {
+            direction: 1,
+            mode: "override",
             from,
             to: from,
-            mode: "override",
-            direction: 1,
-            progress: 0,
-            animate: false,
-          });
+          };
           return;
         }
         if (back) {
-          draggingRef.current = true;
-          dragDirectionRef.current = 1;
           swipeStartXRef.current = touch.clientX;
-          setMotion({
+          swipeStartYRef.current = touch.clientY;
+          pendingSwipeRef.current = {
+            direction: 1,
+            mode: "uncover",
             from,
             to: back,
-            mode: "uncover",
-            direction: 1,
-            progress: 0,
-            animate: false,
-          });
+          };
           return;
         }
       }
 
       if (forward && onEdgeForwardRef.current && fromRight <= w * EDGE_SWIPE_START_THRESHOLD) {
-        draggingRef.current = true;
-        dragDirectionRef.current = -1;
         swipeStartXRef.current = touch.clientX;
-        setMotion({
+        swipeStartYRef.current = touch.clientY;
+        pendingSwipeRef.current = {
+          direction: -1,
+          mode: "uncover",
           from,
           to: forward,
-          mode: "uncover",
-          direction: -1,
-          progress: 0,
-          animate: false,
-        });
+        };
       }
     },
     [],
   );
 
   const onTouchMove = useCallback((event: TouchEvent<HTMLElement>) => {
-    if (!draggingRef.current) {
-      return;
-    }
     const touch = event.touches[0];
     if (!touch) {
+      return;
+    }
+
+    const pending = pendingSwipeRef.current;
+    if (pending && !draggingRef.current) {
+      const dx = touch.clientX - swipeStartXRef.current;
+      const dy = touch.clientY - swipeStartYRef.current;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+      if (absX < EDGE_SWIPE_AXIS_LOCK_PX && absY < EDGE_SWIPE_AXIS_LOCK_PX) {
+        return;
+      }
+      // Vertical scroll wins — drop the pending edge swipe.
+      if (absY > absX) {
+        pendingSwipeRef.current = null;
+        return;
+      }
+      pendingSwipeRef.current = null;
+      draggingRef.current = true;
+      dragDirectionRef.current = pending.direction;
+      setMotion({
+        from: pending.from,
+        to: pending.to,
+        mode: pending.mode,
+        direction: pending.direction,
+        progress: 0,
+        animate: false,
+      });
+    }
+
+    if (!draggingRef.current) {
       return;
     }
     const w = event.currentTarget.getBoundingClientRect().width;
@@ -475,11 +537,13 @@ export function useTabNavigation({
       const current = motionRef.current;
       if (!current || current.animate) {
         draggingRef.current = false;
+        pendingSwipeRef.current = null;
         return;
       }
 
       const complete = progress >= EDGE_SWIPE_FINISH_THRESHOLD;
       draggingRef.current = false;
+      pendingSwipeRef.current = null;
 
       if (complete && current.mode === "override") {
         // Slide only this tab off (no neighbor), then swap nested content and reset in place.
@@ -516,6 +580,10 @@ export function useTabNavigation({
 
   const onTouchEnd = useCallback(
     (event: TouchEvent<HTMLElement>) => {
+      if (pendingSwipeRef.current && !draggingRef.current) {
+        pendingSwipeRef.current = null;
+        return;
+      }
       if (!draggingRef.current) {
         return;
       }
@@ -532,6 +600,10 @@ export function useTabNavigation({
   );
 
   const onTouchCancel = useCallback(() => {
+    if (pendingSwipeRef.current && !draggingRef.current) {
+      pendingSwipeRef.current = null;
+      return;
+    }
     if (!draggingRef.current) {
       return;
     }
