@@ -15,8 +15,16 @@ This should be a setting stored with the user's account, not a localstorage vari
 
 # Workout Tab
 Home should feature a big "Start workout" button, and when a workout is active it should have a "End workout" button on the home page
+Between the start/end control and the Activity heatmap, show a daily AI overview. Keep it visible even while a workout is active.
+    No background / border on this section. Just the text.
+    While it's loading, show the animated loader. Once it loads, typewriter it out.
+        Replay the typewriter if I refresh the app entirely, but not if I just switch tabs back and forth.
+    Title row + 2-4 suggestion bullets. Funny weekday pep talk, then actual metrics / what to train.
+    Two AI prompts: 1 for the title (seed with KEYWORDS_TO_USE and example titles), 1 for the suggestions (aware of the catalog, can add extra ideas).
+    Generate on demand, but at most twice a day / 12 hr cooldown. Store 1 row per title+suggestions. Only add, never delete; soft delete with deleted_at.
 They should see some stats on the homepage:
     - Github style activity heatmap of the last 3 months (sitting above the Stats section)
+        Stretch it across the card so it's wide. Month labels should be readable (Sep / Oct / etc), not cut off.
         Each square is a day, color is how many workouts they started that day
         0 = black, 1 = accent/2, 2 = accent*2/3, 3 = accent*3/4, 4 = accent, 5+ keep getting lighter
     - Number of exercises in the past month
@@ -24,7 +32,7 @@ They should see some stats on the homepage:
 Below metrics:
     Shared Card info:
         Cards should have a title and an overview of the workout, as well as a photo if provided
-        Should have user's profile image in top left corner of the card
+        Should have user's profile image in top left corner of the card (a bit bigger than the first pass)
         Users should be able to react with emojis and like other people's workouts.
             Basically the same as the commenting & liking & emoji system for Post Sections
     Their workouts Cards (horizontal swipe through): be able to swipe through cards of all of their workouts
@@ -110,3 +118,11 @@ workouts:
     activity_data: JSON // object, where keys are activity names, and values are arrays of set data.
     photo_id: ID for image / S3 bucket upload - however we do photos
     comments_data: JSON // Basically the same as the commenting & liking & emoji system for Post Sections
+
+workout_daily_overviews: // 1 row per generated title + suggestions
+    id: uuid (key)
+    user_id: uuid, fk
+    created_at: datetime
+    deleted_at: datetime // soft delete; reads ignore deleted rows
+    title: string
+    suggestions: JSON // string[] of 2-4 bullets

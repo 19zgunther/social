@@ -1165,10 +1165,27 @@ export type WorkoutActivityDay = {
   workout_count: number;
 };
 
+export type WorkoutDailyOverview = {
+  id: string;
+  title: string;
+  suggestions: string[];
+  created_at: string;
+};
+
+export type WorkoutDailyOverviewRequest = {
+  timezone?: string;
+};
+
+export type WorkoutDailyOverviewResponse = {
+  overview: WorkoutDailyOverview;
+  generated: boolean;
+};
+
 export type WorkoutHomeResponse = {
   active_workout: WorkoutCard | null;
   stats: WorkoutStatsResponse;
   activity_days: WorkoutActivityDay[];
+  daily_overview: WorkoutDailyOverview | null;
   my_workouts: {
     items: WorkoutCard[];
     next_cursor: string | null;

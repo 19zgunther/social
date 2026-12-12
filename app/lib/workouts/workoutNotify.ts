@@ -3,7 +3,7 @@ import { sendPushToUsers } from "@/app/lib/push_notifications";
 import {
   generateWorkoutEndNotification,
   generateWorkoutStartNotification,
-} from "@/app/lib/workouts/workoutLlm";
+} from "@/app/lib/workouts/notificationLlm";
 import type { WorkoutActivityData } from "@/app/types/interfaces";
 
 async function loadNotifiableGroupMemberIds(

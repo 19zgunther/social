@@ -102,7 +102,7 @@ export default function WorkoutActivityHeatmap({ days }: WorkoutActivityHeatmapP
     <section className="space-y-2">
       <h2 className="text-sm font-semibold text-foreground">Activity</h2>
       <div
-        className={`${DONT_SWIPE_TABS_CLASSNAME} w-full rounded-lg border border-border bg-surface px-3 py-3`}
+        className={`${DONT_SWIPE_TABS_CLASSNAME} w-full rounded-lg px-3 py-3`}
       >
         <div
           className="grid w-full gap-x-1 gap-y-1"
@@ -137,7 +137,7 @@ export default function WorkoutActivityHeatmap({ days }: WorkoutActivityHeatmapP
                 <span
                   key={date}
                   title={inRange ? formatDayTitle(date, count) : undefined}
-                  className="aspect-square w-full rounded-[3px]"
+                  className="aspect-square w-full rounded-[3px] border border-border/50"
                   style={{
                     gridColumn: weekIndex + 2,
                     gridRow: rowIndex + 2,

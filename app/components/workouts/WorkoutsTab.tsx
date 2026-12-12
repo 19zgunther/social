@@ -6,6 +6,7 @@ import { MoreIcon, AddIcon, WorkoutsIcon } from "@/app/components/Icons";
 import ActiveWorkoutEditor from "@/app/components/workouts/ActiveWorkoutEditor";
 import StartWorkoutButton from "@/app/components/workouts/StartWorkoutButton";
 import WorkoutActivityHeatmap from "@/app/components/workouts/WorkoutActivityHeatmap";
+import WorkoutDailyOverview from "@/app/components/workouts/WorkoutDailyOverview";
 import WorkoutFeedRow from "@/app/components/workouts/WorkoutFeedRow";
 import WorkoutMaxWeightChart from "@/app/components/workouts/WorkoutMaxWeightChart";
 import {
@@ -22,6 +23,8 @@ import { Button, IconButton } from "@/app/ui-components";
 import type {
   WorkoutActivityDay,
   WorkoutCard,
+  WorkoutDailyOverview as WorkoutDailyOverviewData,
+  WorkoutDailyOverviewResponse,
   WorkoutGroupDetail,
   WorkoutGroupSummary,
   WorkoutHomeResponse,
@@ -48,6 +51,8 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
   const [activeWorkout, setActiveWorkout] = useState<WorkoutCard | null>(null);
   const [stats, setStats] = useState<WorkoutStatsResponse | null>(null);
   const [activityDays, setActivityDays] = useState<WorkoutActivityDay[]>([]);
+  const [dailyOverview, setDailyOverview] = useState<WorkoutDailyOverviewData | null>(null);
+  const [isGeneratingOverview, setIsGeneratingOverview] = useState(false);
   const [myWorkouts, setMyWorkouts] = useState<WorkoutCard[]>([]);
   const [myCursor, setMyCursor] = useState<string | null>(null);
   const [groups, setGroups] = useState<WorkoutGroupSummary[]>([]);
@@ -74,6 +79,7 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
       setActiveWorkout(payload.active_workout);
       setStats(payload.stats);
       setActivityDays(payload.activity_days ?? []);
+      setDailyOverview(payload.daily_overview ?? null);
       setChartExerciseId(payload.stats.exercise_id);
       setChartRange(payload.stats.range);
       setMyWorkouts(payload.my_workouts.items);
@@ -86,12 +92,37 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
     }
   }, []);
 
+  const loadDailyOverview = useCallback(async () => {
+    setIsGeneratingOverview(true);
+    try {
+      const response = await postWithAuth("/api/workout-daily-overview", {
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      });
+      if (!response.ok) {
+        return;
+      }
+      const payload = (await response.json()) as WorkoutDailyOverviewResponse;
+      setDailyOverview(payload.overview);
+    } catch {
+      // Keep the cached overview if generation fails.
+    } finally {
+      setIsGeneratingOverview(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isActive) {
       return;
     }
     void loadHome();
   }, [isActive, loadHome]);
+
+  useEffect(() => {
+    if (!isActive || isLoading) {
+      return;
+    }
+    void loadDailyOverview();
+  }, [isActive, isLoading, loadDailyOverview]);
 
   const refreshStats = useCallback(
     async (exerciseId: string, range: WorkoutStatsRange) => {
@@ -241,6 +272,11 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
             onClick={() => void onStartWorkout()}
           />
         )}
+
+        <WorkoutDailyOverview
+          overview={dailyOverview}
+          isGenerating={isGeneratingOverview}
+        />
 
         {!activeWorkout ? (
           <>

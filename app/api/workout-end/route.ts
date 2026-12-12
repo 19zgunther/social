@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { authCheck } from "@/app/api/auth_utils";
 import { prisma } from "@/app/lib/prisma";
-import { generateWorkoutTitle } from "@/app/lib/workouts/workoutLlm";
+import { generateWorkoutTitle } from "@/app/lib/workouts/titleLlm";
 import {
   autoEndStaleWorkoutsForUser,
   loadUsersByIds,

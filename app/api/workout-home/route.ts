@@ -12,6 +12,7 @@ import {
   serializeWorkoutCards,
   WORKOUT_CARD_SELECT,
 } from "@/app/lib/workouts/workoutHelpers";
+import { loadLatestDailyOverview } from "@/app/lib/workouts/workoutDailyOverview";
 import type { WorkoutHomeResponse } from "@/app/types/interfaces";
 
 export async function POST(request: Request) {
@@ -37,13 +38,14 @@ export async function POST(request: Request) {
       : [];
 
     const defaultExercise = WORKOUT_EXERCISES[0]?.id ?? "squats";
-    const [stats, activityDays, myPage, groupBundle] = await Promise.all([
+    const [stats, activityDays, dailyOverview, myPage, groupBundle] = await Promise.all([
       buildWorkoutStats({
         userId: authResult.user_id,
         exerciseId: defaultExercise,
         range: "monthly",
       }),
       buildWorkoutActivityDays(authResult.user_id),
+      loadLatestDailyOverview(authResult.user_id),
       listWorkoutsPage({ userIds: [authResult.user_id] }),
       buildGroupSummariesForUser(authResult.user_id),
     ]);
@@ -53,6 +55,7 @@ export async function POST(request: Request) {
       active_workout: activeCards[0] ?? null,
       stats,
       activity_days: activityDays,
+      daily_overview: dailyOverview,
       my_workouts: {
         items: myCards,
         next_cursor: myPage.nextCursor,
