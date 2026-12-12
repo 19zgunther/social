@@ -8,6 +8,7 @@ import {
   buildWorkoutActivityDays,
   buildWorkoutStats,
   listWorkoutsPage,
+  loadUserWorkoutProfile,
   loadUsersByIds,
   serializeWorkoutCards,
   WORKOUT_CARD_SELECT,
@@ -38,17 +39,19 @@ export async function POST(request: Request) {
       : [];
 
     const defaultExercise = WORKOUT_EXERCISES[0]?.id ?? "squats";
-    const [stats, activityDays, dailyOverview, myPage, groupBundle] = await Promise.all([
-      buildWorkoutStats({
-        userId: authResult.user_id,
-        exerciseId: defaultExercise,
-        range: "monthly",
-      }),
-      buildWorkoutActivityDays(authResult.user_id),
-      loadLatestDailyOverview(authResult.user_id),
-      listWorkoutsPage({ userIds: [authResult.user_id] }),
-      buildGroupSummariesForUser(authResult.user_id),
-    ]);
+    const [stats, activityDays, dailyOverview, workoutProfile, myPage, groupBundle] =
+      await Promise.all([
+        buildWorkoutStats({
+          userId: authResult.user_id,
+          exerciseId: defaultExercise,
+          range: "monthly",
+        }),
+        buildWorkoutActivityDays(authResult.user_id),
+        loadLatestDailyOverview(authResult.user_id),
+        loadUserWorkoutProfile(authResult.user_id),
+        listWorkoutsPage({ userIds: [authResult.user_id] }),
+        buildGroupSummariesForUser(authResult.user_id),
+      ]);
     const myCards = await serializeWorkoutCards(myPage.rows, usersById);
 
     const payload: WorkoutHomeResponse = {
@@ -56,6 +59,7 @@ export async function POST(request: Request) {
       stats,
       activity_days: activityDays,
       daily_overview: dailyOverview,
+      workout_profile: workoutProfile,
       my_workouts: {
         items: myCards,
         next_cursor: myPage.nextCursor,

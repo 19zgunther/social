@@ -15,6 +15,8 @@ This should be a setting stored with the user's account, not a localstorage vari
 
 # Workout Tab
 Home should feature a big "Start workout" button, and when a workout is active it should have a "End workout" button on the home page
+Header row next to "Workouts": fun animated border button to "Set your weight" / "Edit your weight ___lbs"
+    Store weight in user_workout_profiles (1 row per user: weight + unit, default lbs)
 Between the start/end control and the Activity heatmap, show a daily AI overview. Keep it visible even while a workout is active.
     No background / border on this section. Just the text.
     While it's loading, show the animated loader. Once it loads, typewriter it out.
@@ -33,6 +35,11 @@ Below metrics:
     Shared Card info:
         Cards should have a title and an overview of the workout, as well as a photo if provided
         Should have user's profile image in top left corner of the card (a bit bigger than the first pass)
+        Show estimated calories burned for that workout (~ gross kcal)
+            Need the workout owner's weight. CU MET formula: 0.0175 x MET x kg x minutes
+            Running/biking: distance + time -> speed -> MET from the chart
+            Lifting: reps + weight. Estimate minutes from reps/rest, pick MET, same formula
+            Imprecise, but good enough for the cards
         Users should be able to react with emojis and like other people's workouts.
             Basically the same as the commenting & liking & emoji system for Post Sections
     Their workouts Cards (horizontal swipe through): be able to swipe through cards of all of their workouts
@@ -126,3 +133,9 @@ workout_daily_overviews: // 1 row per generated title + suggestions
     deleted_at: datetime // soft delete; reads ignore deleted rows
     title: string
     suggestions: JSON // string[] of 2-4 bullets
+
+user_workout_profiles: // 1 row per user
+    user_id: uuid (key, fk)
+    weight: number
+    weight_unit: "lbs" | "kg" // default lbs
+    updated_at: datetime

@@ -17,10 +17,11 @@ import {
   postWithAuth,
   readErrorMessage,
 } from "@/app/components/workouts/workoutUiShared";
-import { useAnimatedModal } from "@/app/components/utils/AnimatedModal";
+import AnimatedModal, { useAnimatedModal } from "@/app/components/utils/AnimatedModal";
 import { WORKOUT_EXERCISES } from "@/app/lib/workoutExercises";
-import { Button, IconButton } from "@/app/ui-components";
+import { Button, IconButton, TextField } from "@/app/ui-components";
 import type {
+  UserWorkoutProfile,
   WorkoutActivityDay,
   WorkoutCard,
   WorkoutDailyOverview as WorkoutDailyOverviewData,
@@ -30,6 +31,7 @@ import type {
   WorkoutHomeResponse,
   WorkoutStatsRange,
   WorkoutStatsResponse,
+  WorkoutWeightUnit,
 } from "@/app/types/interfaces";
 
 const RANGES: WorkoutStatsRange[] = ["weekly", "monthly", "3monthly", "yearly"];
@@ -53,6 +55,13 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
   const [activityDays, setActivityDays] = useState<WorkoutActivityDay[]>([]);
   const [dailyOverview, setDailyOverview] = useState<WorkoutDailyOverviewData | null>(null);
   const [isGeneratingOverview, setIsGeneratingOverview] = useState(false);
+  const [workoutProfile, setWorkoutProfile] = useState<UserWorkoutProfile>({
+    weight: null,
+    weight_unit: "lbs",
+  });
+  const [weightDraft, setWeightDraft] = useState("");
+  const [weightUnitDraft, setWeightUnitDraft] = useState<WorkoutWeightUnit>("lbs");
+  const [isSavingWeight, setIsSavingWeight] = useState(false);
   const [myWorkouts, setMyWorkouts] = useState<WorkoutCard[]>([]);
   const [myCursor, setMyCursor] = useState<string | null>(null);
   const [groups, setGroups] = useState<WorkoutGroupSummary[]>([]);
@@ -65,6 +74,7 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
 
   const createGroupModal = useAnimatedModal();
   const manageGroupModal = useAnimatedModal();
+  const weightModal = useAnimatedModal();
 
   const loadHome = useCallback(async () => {
     setIsLoading(true);
@@ -80,6 +90,9 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
       setStats(payload.stats);
       setActivityDays(payload.activity_days ?? []);
       setDailyOverview(payload.daily_overview ?? null);
+      setWorkoutProfile(
+        payload.workout_profile ?? { weight: null, weight_unit: "lbs" },
+      );
       setChartExerciseId(payload.stats.exercise_id);
       setChartRange(payload.stats.range);
       setMyWorkouts(payload.my_workouts.items);
@@ -123,6 +136,38 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
     }
     void loadDailyOverview();
   }, [isActive, isLoading, loadDailyOverview]);
+
+  const openWeightModal = () => {
+    setWeightDraft(workoutProfile.weight !== null ? String(workoutProfile.weight) : "");
+    setWeightUnitDraft(workoutProfile.weight_unit);
+    weightModal.open();
+  };
+
+  const onSaveWeight = async () => {
+    const parsed = Number(weightDraft);
+    if (!Number.isFinite(parsed)) {
+      setStatusMessage("Enter a valid weight.");
+      return;
+    }
+    setIsSavingWeight(true);
+    setStatusMessage("");
+    try {
+      const response = await postWithAuth("/api/workout-profile-set", {
+        weight: parsed,
+        weight_unit: weightUnitDraft,
+      });
+      if (!response.ok) {
+        setStatusMessage(await readErrorMessage(response));
+        return;
+      }
+      const payload = (await response.json()) as UserWorkoutProfile;
+      setWorkoutProfile(payload);
+      weightModal.close();
+      void loadHome();
+    } finally {
+      setIsSavingWeight(false);
+    }
+  };
 
   const refreshStats = useCallback(
     async (exerciseId: string, range: WorkoutStatsRange) => {
@@ -256,6 +301,17 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
       <div className="flex items-center gap-2 border-b border-border px-4 py-3">
         <WorkoutsIcon className="h-5 w-5 text-foreground" />
         <h1 className="text-lg font-semibold text-foreground">Workouts</h1>
+        <button
+          type="button"
+          onClick={openWeightModal}
+          className="create-post-rgb-border ml-auto rounded-lg px-2.5 py-1 text-xs font-semibold"
+        >
+          <span className="create-post-rgb-text">
+            {workoutProfile.weight === null
+              ? "Set your weight"
+              : `Edit your weight ${workoutProfile.weight} ${workoutProfile.weight_unit}`}
+          </span>
+        </button>
       </div>
 
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4">
@@ -462,6 +518,51 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
           }
         }}
       />
+
+      <AnimatedModal
+        isPresented={weightModal.isPresented}
+        isClosing={weightModal.isClosing}
+        onClose={weightModal.close}
+        ariaLabel="Set workout weight"
+        title="Your weight"
+        panelClassName="max-w-sm bg-bg shadow-xl"
+      >
+        <div className="space-y-3 px-4 pb-4 pt-1">
+          <TextField
+            label="Weight"
+            type="number"
+            inputMode="decimal"
+            value={weightDraft}
+            onChange={(event) => setWeightDraft(event.target.value)}
+          />
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={weightUnitDraft === "lbs" ? "primary" : "secondary"}
+              onClick={() => setWeightUnitDraft("lbs")}
+            >
+              lbs
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={weightUnitDraft === "kg" ? "primary" : "secondary"}
+              onClick={() => setWeightUnitDraft("kg")}
+            >
+              kg
+            </Button>
+          </div>
+          <Button
+            type="button"
+            className="w-full"
+            disabled={isSavingWeight}
+            onClick={() => void onSaveWeight()}
+          >
+            {isSavingWeight ? "Saving…" : "Save"}
+          </Button>
+        </div>
+      </AnimatedModal>
     </div>
   );
 }

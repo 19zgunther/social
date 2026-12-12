@@ -6,6 +6,10 @@ import {
   pickDefaultWorkoutImageKeyFromList,
 } from "@/app/lib/defaultWorkoutImages";
 import { getWorkoutExercise } from "@/app/lib/workoutExercises";
+import {
+  estimateWorkoutCalories,
+  weightToLbs,
+} from "@/app/lib/workouts/workoutCalories";
 import { prisma } from "@/app/lib/prisma";
 import type {
   BodyweightSet,
@@ -386,12 +390,51 @@ async function signPhotoUrls(
   return map;
 }
 
+async function loadWorkoutWeightsLbs(
+  userIds: string[],
+): Promise<Map<string, number | null>> {
+  const unique = Array.from(new Set(userIds.filter(Boolean)));
+  const map = new Map<string, number | null>();
+  for (const userId of unique) {
+    map.set(userId, null);
+  }
+  if (unique.length === 0) {
+    return map;
+  }
+  const rows = await prisma.user_workout_profiles.findMany({
+    where: { user_id: { in: unique } },
+    select: { user_id: true, weight: true, weight_unit: true },
+  });
+  for (const row of rows) {
+    map.set(row.user_id, weightToLbs(row.weight, row.weight_unit));
+  }
+  return map;
+}
+
+export async function loadUserWorkoutProfile(userId: string): Promise<{
+  weight: number | null;
+  weight_unit: "lbs" | "kg";
+}> {
+  const row = await prisma.user_workout_profiles.findUnique({
+    where: { user_id: userId },
+    select: { weight: true, weight_unit: true },
+  });
+  if (!row) {
+    return { weight: null, weight_unit: "lbs" };
+  }
+  return {
+    weight: row.weight,
+    weight_unit: row.weight_unit === "kg" ? "kg" : "lbs",
+  };
+}
+
 export async function serializeWorkoutCards(
   rows: WorkoutRow[],
   usersById: Map<string, UserLite>,
 ): Promise<WorkoutCard[]> {
   const profileUrls = await signProfileUrls([...usersById.values()]);
   const photoUrls = await signPhotoUrls(rows);
+  const weightsLbs = await loadWorkoutWeightsLbs(rows.map((row) => row.user_id));
   const now = Date.now();
   const stockPhotoKeys = await listDefaultWorkoutImageKeys();
   return rows.map((row) => {
@@ -406,6 +449,7 @@ export async function serializeWorkoutCards(
       : stockKey
         ? defaultWorkoutImageUrl(stockKey)
         : null;
+    const activity = parseWorkoutActivityData(row.activity_data);
     return {
       id: row.id,
       user_id: row.user_id,
@@ -415,12 +459,13 @@ export async function serializeWorkoutCards(
       started_at: row.started_at.toISOString(),
       ended_at: endedAt ? endedAt.toISOString() : null,
       title: row.title,
-      activity_data: parseWorkoutActivityData(row.activity_data),
+      activity_data: activity,
       photo_id: row.photo_id,
       photo_url: photoUrl,
       comments_data: parseWorkoutCommentsData(row.comments_data),
       activity_updated_at: row.activity_updated_at.toISOString(),
       is_active: isActive && now - row.activity_updated_at.getTime() < WORKOUT_AUTO_END_MS,
+      calories_burned: estimateWorkoutCalories(activity, weightsLbs.get(row.user_id) ?? null),
     };
   });
 }

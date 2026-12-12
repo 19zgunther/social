@@ -337,6 +337,7 @@ model users {
   workout_group_memberships_invited_by                                  workout_group_memberships[]  @relation("workout_group_memberships_invited_byTousers")
   workouts                                                              workouts[]
   workout_daily_overviews                                               workout_daily_overviews[]
+  user_workout_profiles                                                 user_workout_profiles?
 
   @@index([primary_user_id])
 }
@@ -405,6 +406,16 @@ model workout_daily_overviews {
 
   @@index([user_id, created_at(sort: Desc)])
   @@index([user_id, deleted_at, created_at(sort: Desc)])
+}
+
+/// One body-weight row per user for workout calorie estimates.
+model user_workout_profiles {
+  user_id     String   @id @db.Uuid
+  weight      Float
+  /// "lbs" | "kg"
+  weight_unit String   @default("lbs")
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+  users       users    @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.

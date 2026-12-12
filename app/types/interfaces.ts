@@ -1132,6 +1132,19 @@ export type WorkoutCard = {
   comments_data: WorkoutCommentsData;
   activity_updated_at: string;
   is_active: boolean;
+  calories_burned: number | null;
+};
+
+export type WorkoutWeightUnit = "lbs" | "kg";
+
+export type UserWorkoutProfile = {
+  weight: number | null;
+  weight_unit: WorkoutWeightUnit;
+};
+
+export type WorkoutProfileSetRequest = {
+  weight?: number;
+  weight_unit?: WorkoutWeightUnit;
 };
 
 export type WorkoutStatsRange = "weekly" | "monthly" | "3monthly" | "yearly";
@@ -1186,6 +1199,7 @@ export type WorkoutHomeResponse = {
   stats: WorkoutStatsResponse;
   activity_days: WorkoutActivityDay[];
   daily_overview: WorkoutDailyOverview | null;
+  workout_profile: UserWorkoutProfile;
   my_workouts: {
     items: WorkoutCard[];
     next_cursor: string | null;

@@ -180,6 +180,9 @@ export default function WorkoutCardView({
         {card.username} · {formatWorkoutWhen(card)}
       </p>
       <p className="line-clamp-2 text-xs text-muted">{overview}</p>
+      {card.calories_burned !== null ? (
+        <p className="text-xs text-muted">~{card.calories_burned} kcal</p>
+      ) : null}
     </div>
   );
 
