@@ -5,6 +5,7 @@ import { WORKOUT_EXERCISES } from "@/app/lib/workoutExercises";
 import {
   autoEndStaleWorkoutsForUser,
   buildGroupSummariesForUser,
+  buildWorkoutActivityDays,
   buildWorkoutStats,
   listWorkoutsPage,
   loadUsersByIds,
@@ -36,12 +37,13 @@ export async function POST(request: Request) {
       : [];
 
     const defaultExercise = WORKOUT_EXERCISES[0]?.id ?? "squats";
-    const [stats, myPage, groupBundle] = await Promise.all([
+    const [stats, activityDays, myPage, groupBundle] = await Promise.all([
       buildWorkoutStats({
         userId: authResult.user_id,
         exerciseId: defaultExercise,
         range: "monthly",
       }),
+      buildWorkoutActivityDays(authResult.user_id),
       listWorkoutsPage({ userIds: [authResult.user_id] }),
       buildGroupSummariesForUser(authResult.user_id),
     ]);
@@ -50,6 +52,7 @@ export async function POST(request: Request) {
     const payload: WorkoutHomeResponse = {
       active_workout: activeCards[0] ?? null,
       stats,
+      activity_days: activityDays,
       my_workouts: {
         items: myCards,
         next_cursor: myPage.nextCursor,

@@ -5,6 +5,7 @@ import Loader from "@/app/components/Loader";
 import { MoreIcon, AddIcon, WorkoutsIcon } from "@/app/components/Icons";
 import ActiveWorkoutEditor from "@/app/components/workouts/ActiveWorkoutEditor";
 import StartWorkoutButton from "@/app/components/workouts/StartWorkoutButton";
+import WorkoutActivityHeatmap from "@/app/components/workouts/WorkoutActivityHeatmap";
 import WorkoutFeedRow from "@/app/components/workouts/WorkoutFeedRow";
 import WorkoutMaxWeightChart from "@/app/components/workouts/WorkoutMaxWeightChart";
 import {
@@ -19,6 +20,7 @@ import { useAnimatedModal } from "@/app/components/utils/AnimatedModal";
 import { WORKOUT_EXERCISES } from "@/app/lib/workoutExercises";
 import { Button, IconButton } from "@/app/ui-components";
 import type {
+  WorkoutActivityDay,
   WorkoutCard,
   WorkoutGroupDetail,
   WorkoutGroupSummary,
@@ -45,6 +47,7 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
   const [statusMessage, setStatusMessage] = useState("");
   const [activeWorkout, setActiveWorkout] = useState<WorkoutCard | null>(null);
   const [stats, setStats] = useState<WorkoutStatsResponse | null>(null);
+  const [activityDays, setActivityDays] = useState<WorkoutActivityDay[]>([]);
   const [myWorkouts, setMyWorkouts] = useState<WorkoutCard[]>([]);
   const [myCursor, setMyCursor] = useState<string | null>(null);
   const [groups, setGroups] = useState<WorkoutGroupSummary[]>([]);
@@ -70,6 +73,7 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
       const payload = (await response.json()) as WorkoutHomeResponse;
       setActiveWorkout(payload.active_workout);
       setStats(payload.stats);
+      setActivityDays(payload.activity_days ?? []);
       setChartExerciseId(payload.stats.exercise_id);
       setChartRange(payload.stats.range);
       setMyWorkouts(payload.my_workouts.items);
@@ -122,6 +126,18 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
         payload.workout,
         ...previous.filter((row) => row.id !== payload.workout.id),
       ]);
+      const startedDate = payload.workout.started_at.slice(0, 10);
+      setActivityDays((previous) => {
+        const existing = previous.find((day) => day.date === startedDate);
+        if (!existing) {
+          return [...previous, { date: startedDate, workout_count: 1 }];
+        }
+        return previous.map((day) =>
+          day.date === startedDate
+            ? { ...day, workout_count: day.workout_count + 1 }
+            : day,
+        );
+      });
     } finally {
       setIsMutating(false);
     }
@@ -227,60 +243,63 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
         )}
 
         {!activeWorkout ? (
-          <section className="space-y-3">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">Stats</h2>
-              <p className="text-xs text-muted">
-                {stats?.exercises_past_month ?? 0} exercises in the past month
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <select
-                value={chartExerciseId}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  setChartExerciseId(next);
-                  void refreshStats(next, chartRange);
-                }}
-                className={STATS_SELECT_CLASS}
-                style={STATS_SELECT_CHEVRON_STYLE}
-              >
-                {WORKOUT_EXERCISES.map((exercise) => (
-                  <option key={exercise.id} value={exercise.id}>
-                    {exercise.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={chartRange}
-                onChange={(event) => {
-                  const next = event.target.value as WorkoutStatsRange;
-                  setChartRange(next);
-                  void refreshStats(chartExerciseId, next);
-                }}
-                className={STATS_SELECT_CLASS}
-                style={STATS_SELECT_CHEVRON_STYLE}
-              >
-                {RANGES.map((range) => (
-                  <option key={range} value={range}>
-                    {range === "3monthly" ? "3 months" : range}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <WorkoutMaxWeightChart
-              points={stats?.series ?? []}
-              range={chartRange}
-              unitLabel={stats?.unit_label ?? "lbs"}
-              emptyLabel={
-                stats?.metric === "max_reps"
-                  ? "No rep data yet"
-                  : stats?.metric === "max_distance_miles"
-                    ? "No distance data yet"
-                    : "No max-weight data yet"
-              }
-            />
-          </section>
+          <>
+            <WorkoutActivityHeatmap days={activityDays} />
+            <section className="space-y-3">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">Stats</h2>
+                <p className="text-xs text-muted">
+                  {stats?.exercises_past_month ?? 0} exercises in the past month
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <select
+                  value={chartExerciseId}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setChartExerciseId(next);
+                    void refreshStats(next, chartRange);
+                  }}
+                  className={STATS_SELECT_CLASS}
+                  style={STATS_SELECT_CHEVRON_STYLE}
+                >
+                  {WORKOUT_EXERCISES.map((exercise) => (
+                    <option key={exercise.id} value={exercise.id}>
+                      {exercise.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={chartRange}
+                  onChange={(event) => {
+                    const next = event.target.value as WorkoutStatsRange;
+                    setChartRange(next);
+                    void refreshStats(chartExerciseId, next);
+                  }}
+                  className={STATS_SELECT_CLASS}
+                  style={STATS_SELECT_CHEVRON_STYLE}
+                >
+                  {RANGES.map((range) => (
+                    <option key={range} value={range}>
+                      {range === "3monthly" ? "3 months" : range}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <WorkoutMaxWeightChart
+                points={stats?.series ?? []}
+                range={chartRange}
+                unitLabel={stats?.unit_label ?? "lbs"}
+                emptyLabel={
+                  stats?.metric === "max_reps"
+                    ? "No rep data yet"
+                    : stats?.metric === "max_distance_miles"
+                      ? "No distance data yet"
+                      : "No max-weight data yet"
+                }
+              />
+            </section>
+          </>
         ) : null}
 
         <WorkoutFeedRow
@@ -302,6 +321,9 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
               <div className="rounded-lg border border-border bg-surface px-3 py-3">
                 <p className="text-sm font-semibold text-foreground">
                   Invite: {group.name}
+                  <span className="ml-2 text-xs font-normal text-muted">
+                    {group.member_count} {group.member_count === 1 ? "member" : "members"}
+                  </span>
                 </p>
                 <div className="mt-2 flex gap-2">
                   <Button
@@ -326,6 +348,7 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
             ) : (
               <WorkoutFeedRow
                 title={group.name}
+                headerMeta={`${group.member_count} ${group.member_count === 1 ? "member" : "members"}`}
                 items={group.feed.items}
                 nextCursor={group.feed.next_cursor}
                 feedKind="group"

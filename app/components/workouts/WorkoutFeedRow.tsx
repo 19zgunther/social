@@ -14,6 +14,7 @@ type WorkoutFeedRowProps = {
   items: WorkoutCard[];
   nextCursor: string | null;
   emptyLabel?: string;
+  headerMeta?: string;
   headerAction?: ReactNode;
   feedKind: "mine" | "group";
   workoutGroupId?: string;
@@ -27,6 +28,7 @@ export default function WorkoutFeedRow({
   items,
   nextCursor,
   emptyLabel = "No workouts yet",
+  headerMeta,
   headerAction,
   feedKind,
   workoutGroupId,
@@ -91,7 +93,12 @@ export default function WorkoutFeedRow({
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between gap-2 px-1">
-        <h2 className="text-sm font-semibold text-foreground">{title}</h2>
+        <div className="flex min-w-0 items-baseline gap-2">
+          <h2 className="truncate text-sm font-semibold text-foreground">{title}</h2>
+          {headerMeta ? (
+            <span className="shrink-0 text-xs text-muted">{headerMeta}</span>
+          ) : null}
+        </div>
         {headerAction}
       </div>
       {items.length === 0 ? (

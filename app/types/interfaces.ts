@@ -1159,9 +1159,16 @@ export type WorkoutStatsResponse = {
   range: WorkoutStatsRange;
 };
 
+/** One UTC calendar day of workout sessions, for the 3-month activity heatmap. */
+export type WorkoutActivityDay = {
+  date: string;
+  workout_count: number;
+};
+
 export type WorkoutHomeResponse = {
   active_workout: WorkoutCard | null;
   stats: WorkoutStatsResponse;
+  activity_days: WorkoutActivityDay[];
   my_workouts: {
     items: WorkoutCard[];
     next_cursor: string | null;

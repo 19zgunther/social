@@ -16,11 +16,15 @@ This should be a setting stored with the user's account, not a localstorage vari
 # Workout Tab
 Home should feature a big "Start workout" button, and when a workout is active it should have a "End workout" button on the home page
 They should see some stats on the homepage:
+    - Github style activity heatmap of the last 3 months (sitting above the Stats section)
+        Each square is a day, color is how many workouts they started that day
+        0 = black, 1 = accent/2, 2 = accent*2/3, 3 = accent*3/4, 4 = accent, 5+ keep getting lighter
     - Number of exercises in the past month
     - Plot of max weight for each exercise over time (time range = yearly, 3monthly, monthly, or weekly, with unit being daily / workout)
 Below metrics:
     Shared Card info:
         Cards should have a title and an overview of the workout, as well as a photo if provided
+        Should have user's profile image in top left corner of the card
         Users should be able to react with emojis and like other people's workouts.
             Basically the same as the commenting & liking & emoji system for Post Sections
     Their workouts Cards (horizontal swipe through): be able to swipe through cards of all of their workouts

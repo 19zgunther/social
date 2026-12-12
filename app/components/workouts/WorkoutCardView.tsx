@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import CachedImage from "@/app/components/utils/CachedImage";
 import EmojiPicker from "@/app/components/utils/EmojiPicker";
 import { WorkoutsIcon } from "@/app/components/Icons";
+import UserProfileImage from "@/app/components/UserProfileImage";
 import {
   findNewEmojiReactionKey,
   RenderReactionEmoji,
@@ -153,8 +154,19 @@ export default function WorkoutCardView({
           <WorkoutsIcon className="h-8 w-8 opacity-50" />
         </div>
       )}
+      <div className="absolute left-2 top-2 rounded-full ring-2 ring-surface/90">
+        <UserProfileImage
+          userId={card.user_id}
+          sizePx={compact ? 36 : 42}
+          alt={`${card.username} profile`}
+          username={card.username}
+          signedUrl={card.profile_image_url}
+          imageId={card.profile_image_id}
+          imageStorageUserId={card.user_id}
+        />
+      </div>
       {card.is_active ? (
-        <span className="absolute left-2 top-2 rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-on-accent">
+        <span className="absolute right-2 top-2 rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-on-accent">
           Live
         </span>
       ) : null}

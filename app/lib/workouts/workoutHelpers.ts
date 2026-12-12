@@ -12,6 +12,7 @@ import type {
   EnduranceSet,
   PostCommentNode,
   WorkoutActivityData,
+  WorkoutActivityDay,
   WorkoutCard,
   WorkoutCommentsData,
   WorkoutGroupDetail,
@@ -551,6 +552,33 @@ export async function buildWorkoutStats(input: {
     exercise_id: input.exerciseId,
     range: input.range,
   };
+}
+
+export async function buildWorkoutActivityDays(
+  userId: string,
+  now = new Date(),
+): Promise<WorkoutActivityDay[]> {
+  const start = new Date(now);
+  start.setUTCMonth(start.getUTCMonth() - 3);
+  start.setUTCHours(0, 0, 0, 0);
+
+  const workouts = await prisma.workouts.findMany({
+    where: {
+      user_id: userId,
+      started_at: { gte: start },
+    },
+    select: { started_at: true },
+  });
+
+  const counts = new Map<string, number>();
+  for (const workout of workouts) {
+    const date = workout.started_at.toISOString().slice(0, 10);
+    counts.set(date, (counts.get(date) ?? 0) + 1);
+  }
+
+  return [...counts.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([date, workout_count]) => ({ date, workout_count }));
 }
 
 export async function countWorkoutDays(userId: string, since: Date): Promise<number> {
