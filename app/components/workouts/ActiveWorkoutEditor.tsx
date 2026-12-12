@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDownIcon, DeleteIcon } from "@/app/components/Icons";
+import DestructiveConfirmAnimatedModal from "@/app/components/utils/DestructiveConfirmAnimatedModal";
+import { useAnimatedModal } from "@/app/components/utils/AnimatedModal";
 import DragNumberPicker from "@/app/components/workouts/DragNumberPicker";
 import {
   postWithAuth,
@@ -90,8 +92,13 @@ export default function ActiveWorkoutEditor({
   const [drafts, setDrafts] = useState<Record<string, DraftInputs>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
+  const [pendingRemoveSet, setPendingRemoveSet] = useState<{
+    exerciseId: string;
+    index: number;
+  } | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const workoutIdRef = useRef(workout.id);
+  const removeSetModal = useAnimatedModal();
 
   useEffect(() => {
     workoutIdRef.current = workout.id;
@@ -187,6 +194,27 @@ export default function ActiveWorkoutEditor({
       next[exerciseId] = nextSets;
     }
     schedulePersist(next);
+  };
+
+  const onTapSetBubble = (exerciseId: string, index: number) => {
+    setPendingRemoveSet({ exerciseId, index });
+    removeSetModal.open();
+  };
+
+  const onCancelRemoveSet = () => {
+    removeSetModal.close({
+      onClosed: () => setPendingRemoveSet(null),
+    });
+  };
+
+  const onConfirmRemoveSet = () => {
+    if (!pendingRemoveSet) {
+      return;
+    }
+    onRemoveSet(pendingRemoveSet.exerciseId, pendingRemoveSet.index);
+    removeSetModal.close({
+      onClosed: () => setPendingRemoveSet(null),
+    });
   };
 
   const onRemoveExercise = (exerciseId: string) => {
@@ -289,7 +317,7 @@ export default function ActiveWorkoutEditor({
                     <button
                       key={`${exerciseId}-set-${index}`}
                       type="button"
-                      onClick={() => onRemoveSet(exerciseId, index)}
+                      onClick={() => onTapSetBubble(exerciseId, index)}
                       className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground hover:border-danger hover:text-danger"
                       title="Tap to remove set"
                     >
@@ -325,6 +353,27 @@ export default function ActiveWorkoutEditor({
       >
         End workout
       </Button>
+
+      <DestructiveConfirmAnimatedModal
+        isPresented={removeSetModal.isPresented}
+        isClosing={removeSetModal.isClosing}
+        onClose={onCancelRemoveSet}
+        onConfirm={onConfirmRemoveSet}
+        title="Confirm remove set?"
+        message={
+          pendingRemoveSet
+            ? formatSetBubble(
+                pendingRemoveSet.exerciseId,
+                (activity[pendingRemoveSet.exerciseId] ?? [])[pendingRemoveSet.index] ?? {
+                  reps: 0,
+                },
+              )
+            : ""
+        }
+        cancelLabel="No"
+        confirmLabel="Yes"
+        confirmingLabel="Yes"
+      />
     </section>
   );
 }
