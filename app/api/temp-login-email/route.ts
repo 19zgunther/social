@@ -57,7 +57,7 @@ export async function POST(request: Request) {
 
       const tempCode = row.id.slice(-8).toUpperCase();
       const loginUrl = `${origin}/?temp_password=${encodeURIComponent(tempCode)}`;
-      const from = process.env.RESEND_FROM ?? "Zocial <youforgotyourpassword@i-am-eng.com>";
+      const from = process.env.RESEND_FROM ?? "Social <youforgotyourpassword@i-am-eng.com>";
 
       const resend = new Resend(apiKey);
       try {

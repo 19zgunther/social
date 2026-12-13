@@ -353,7 +353,7 @@ body {
   animation: create-post-border-spin 20s linear infinite;
 }
 
-.logo-zo-mark {
+.logo-so-mark {
   position: relative;
   display: inline-block;
   font-family: var(--font-logo-press-start), monospace;
@@ -364,7 +364,7 @@ body {
 }
 
 /* Solid extrusion / block sides behind the face */
-.logo-zo-mark::before {
+.logo-so-mark::before {
   content: attr(data-text);
   position: absolute;
   left: 0;
@@ -384,7 +384,7 @@ body {
 }
 
 /* Spiral rainbow face — same conic animation as create-post */
-.logo-zo-face {
+.logo-so-face {
   position: relative;
   z-index: 1;
   background: conic-gradient(
@@ -608,7 +608,7 @@ button:hover .nav-rgb-icon:not(.nav-rgb-icon-active) {
     --create-post-angle: 0deg;
   }
 
-  .logo-zo-face {
+  .logo-so-face {
     background: linear-gradient(
       135deg,
       var(--rainbow-1),

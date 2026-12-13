@@ -1,4 +1,5 @@
-export const THEME_STORAGE_KEY = "zocial_theme_info";
+export const THEME_STORAGE_KEY = "social_theme_info";
+const LEGACY_THEME_STORAGE_KEY = "zocial_theme_info";
 
 export type ThemeColors = {
   bg: string;
@@ -285,11 +286,20 @@ export const readStoredTheme = (): ThemeInfo | null => {
   }
 
   try {
-    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(THEME_STORAGE_KEY) ??
+      window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
     if (!raw) {
       return null;
     }
-    return parseThemeInfo(JSON.parse(raw));
+    const theme = parseThemeInfo(JSON.parse(raw));
+    if (theme) {
+      if (!window.localStorage.getItem(THEME_STORAGE_KEY)) {
+        window.localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(theme));
+      }
+      window.localStorage.removeItem(LEGACY_THEME_STORAGE_KEY);
+    }
+    return theme;
   } catch {
     return null;
   }
@@ -302,6 +312,7 @@ const writeStoredTheme = (theme: ThemeInfo) => {
 
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(theme));
+    window.localStorage.removeItem(LEGACY_THEME_STORAGE_KEY);
   } catch {
     // Ignore quota / private-mode failures.
   }
@@ -316,6 +327,7 @@ export const resetThemeToDefault = () => {
   if (typeof window !== "undefined" && window.localStorage) {
     try {
       window.localStorage.removeItem(THEME_STORAGE_KEY);
+      window.localStorage.removeItem(LEGACY_THEME_STORAGE_KEY);
     } catch {
       // Ignore storage failures.
     }
@@ -324,4 +336,4 @@ export const resetThemeToDefault = () => {
 };
 
 /** Inline boot script: apply cached theme before first paint. */
-export const THEME_BOOT_SCRIPT = `(function(){try{var k=${JSON.stringify(THEME_STORAGE_KEY)};var raw=localStorage.getItem(k);if(!raw)return;var t=JSON.parse(raw);if(!t||!t.colors)return;var map={bg:"--bg",surface:"--surface",border:"--border",foreground:"--foreground",muted:"--muted",accent:"--accent",onAccent:"--on-accent",rainbow1:"--rainbow-1",rainbow2:"--rainbow-2",rainbow3:"--rainbow-3",rainbow4:"--rainbow-4",rainbow5:"--rainbow-5"};var hex=/^#[0-9a-fA-F]{6}$/;var r=document.documentElement;var c=t.colors;for(var key in map){var v=c[key];if(typeof v==="string"&&hex.test(v))r.style.setProperty(map[key],v.toLowerCase());}var bg=c.bg;if(typeof bg==="string"&&hex.test(bg)){var ch=[1,3,5].map(function(o){var x=parseInt(bg.slice(o,o+2),16)/255;return x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4);});var lum=0.2126*ch[0]+0.7152*ch[1]+0.0722*ch[2];r.style.colorScheme=lum>0.45?"light":"dark";var m=document.querySelector('meta[name="theme-color"]');if(!m){m=document.createElement("meta");m.setAttribute("name","theme-color");document.head.appendChild(m);}m.setAttribute("content",bg.toLowerCase());}}catch(e){}})();`;
+export const THEME_BOOT_SCRIPT = `(function(){try{var k=${JSON.stringify(THEME_STORAGE_KEY)};var legacy=${JSON.stringify("zocial_theme_info")};var raw=localStorage.getItem(k);if(!raw){raw=localStorage.getItem(legacy);if(raw){try{localStorage.setItem(k,raw);}catch(e){}}}if(!raw)return;var t=JSON.parse(raw);if(!t||!t.colors)return;var map={bg:"--bg",surface:"--surface",border:"--border",foreground:"--foreground",muted:"--muted",accent:"--accent",onAccent:"--on-accent",rainbow1:"--rainbow-1",rainbow2:"--rainbow-2",rainbow3:"--rainbow-3",rainbow4:"--rainbow-4",rainbow5:"--rainbow-5"};var hex=/^#[0-9a-fA-F]{6}$/;var r=document.documentElement;var c=t.colors;for(var key in map){var v=c[key];if(typeof v==="string"&&hex.test(v))r.style.setProperty(map[key],v.toLowerCase());}var bg=c.bg;if(typeof bg==="string"&&hex.test(bg)){var ch=[1,3,5].map(function(o){var x=parseInt(bg.slice(o,o+2),16)/255;return x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4);});var lum=0.2126*ch[0]+0.7152*ch[1]+0.0722*ch[2];r.style.colorScheme=lum>0.45?"light":"dark";var m=document.querySelector('meta[name="theme-color"]');if(!m){m=document.createElement("meta");m.setAttribute("name","theme-color");document.head.appendChild(m);}m.setAttribute("content",bg.toLowerCase());}}catch(e){}})();`;

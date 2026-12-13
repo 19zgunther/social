@@ -865,10 +865,10 @@ export default function ProfileSettings({
               <div className="flex justify-center">
                 <div
                   className="logo-rgb-bg h-48 w-48"
-                  aria-label="Zo logo"
+                  aria-label="So logo"
                 >
-                  <span className="logo-zo-mark text-[3.25rem]" data-text="Zo">
-                    <span className="logo-zo-face">Zo</span>
+                  <span className="logo-so-mark text-[3.25rem]" data-text="So">
+                    <span className="logo-so-face">So</span>
                   </span>
                 </div>
               </div>

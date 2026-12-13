@@ -68,13 +68,13 @@ const avatarKellySlab = Kelly_Slab({
 });
 
 export const metadata: Metadata = {
-  title: "Zocial",
+  title: "Social",
   description: "Mobile-first social app",
   manifest: "/manifest.webmanifest",
-  applicationName: "Zocial",
+  applicationName: "Social",
   appleWebApp: {
     capable: true,
-    title: "Zocial",
+    title: "Social",
     statusBarStyle: "black-translucent",
   },
 };
