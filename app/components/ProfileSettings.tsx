@@ -12,12 +12,14 @@ import {
   UserPlaceholderIcon,
   DevAccountsIcon,
   WorkoutsIcon,
+  MusicIcon,
   type LucideIcon,
 } from "@/app/components/Icons";
 import { useState, useEffect, useRef, type MutableRefObject } from "react";
 import BackButton from "@/app/components/utils/BackButton";
 import { useSwipeBackOverride } from "@/app/components/utils/useTabNavigation";
 import EditBot from "@/app/components/bots/EditBot";
+import SheetMusicPage from "@/app/components/sheetMusic/SheetMusicPage";
 import DevAccountSwitcher, {
   shouldShowDevAccountSwitcher,
 } from "@/app/components/DevAccountSwitcher";
@@ -68,7 +70,8 @@ type SettingsView =
   | "debug"
   | "bots"
   | "edit_bot"
-  | "dev_account_switcher";
+  | "dev_account_switcher"
+  | "sheet_music";
 
 type ProfileSettingsProps = {
   authUser: AuthUser;
@@ -87,6 +90,7 @@ const SETTINGS_MENU_ITEMS: {
   { view: "appearance", label: "Appearance", icon: ThemeIcon },
   { view: "notifications", label: "Notifications", icon: NotificationsIcon },
   { view: "storage", label: "Storage", icon: StorageIcon },
+  { view: "sheet_music", label: "Sheet Music", icon: MusicIcon },
   { view: "debug", label: "Debug", icon: DebugIcon },
 ];
 
@@ -149,7 +153,9 @@ export default function ProfileSettings({
   useSwipeBackOverride(
     swipeBackOverrideRef,
     onSettingsBack,
-    settingsView !== "root" && settingsView !== "edit_bot",
+    settingsView !== "root" &&
+      settingsView !== "edit_bot" &&
+      settingsView !== "sheet_music",
   );
 
   const loadBots = async () => {
@@ -501,6 +507,17 @@ export default function ProfileSettings({
           setSettingsView("bots");
           setSelectedBotId(null);
           void loadBots();
+        }}
+        swipeBackOverrideRef={swipeBackOverrideRef}
+      />
+    );
+  }
+
+  if (settingsView === "sheet_music") {
+    return (
+      <SheetMusicPage
+        onBack={() => {
+          setSettingsView("root");
         }}
         swipeBackOverrideRef={swipeBackOverrideRef}
       />
