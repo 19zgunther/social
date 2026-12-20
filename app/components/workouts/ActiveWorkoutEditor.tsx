@@ -3,31 +3,42 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDownIcon, DeleteIcon } from "@/app/components/Icons";
 import DestructiveConfirmAnimatedModal from "@/app/components/utils/DestructiveConfirmAnimatedModal";
-import { useAnimatedModal } from "@/app/components/utils/AnimatedModal";
+import AnimatedModal, { useAnimatedModal } from "@/app/components/utils/AnimatedModal";
 import DragNumberPicker from "@/app/components/workouts/DragNumberPicker";
+import WorkoutPhotoShare from "@/app/components/workouts/WorkoutPhotoShare";
 import {
   postWithAuth,
   readErrorMessage,
 } from "@/app/components/workouts/workoutUiShared";
-import { getWorkoutExercise, WORKOUT_EXERCISES } from "@/app/lib/workoutExercises";
-import { Button } from "@/app/ui-components";
+import {
+  getCatalogExerciseByName,
+  getWorkoutExercise,
+  normalizeWorkoutExerciseName,
+  OTHER_WORKOUT_EXERCISE_ID,
+  WORKOUT_EXERCISE_NAME_MAX_LENGTH,
+  WORKOUT_EXERCISES,
+} from "@/app/lib/workoutExercises";
+import { Button, TextField } from "@/app/ui-components";
 import type {
   BodyweightSet,
   EnduranceSet,
   WorkoutActivityData,
   WorkoutCard,
+  WorkoutCustomExercise,
+  WorkoutExerciseKind,
   WorkoutSet,
 } from "@/app/types/interfaces";
-
-const REP_OPTIONS = Array.from({ length: 30 }, (_, index) => index + 1);
-const WEIGHT_OPTIONS = Array.from({ length: 80 }, (_, index) => (index + 1) * 5);
-const MINUTE_OPTIONS = Array.from({ length: 120 }, (_, index) => index + 1);
-const MILE_OPTIONS = Array.from({ length: 50 }, (_, index) => index + 1);
 
 const DEFAULT_REPS = 10;
 const DEFAULT_WEIGHT = 135;
 const DEFAULT_MINUTES = 30;
 const DEFAULT_MILES = 3;
+
+const CUSTOM_KINDS: Array<{ id: WorkoutExerciseKind; label: string }> = [
+  { id: "bodyweight", label: "Bodyweight" },
+  { id: "weighted", label: "Weighted" },
+  { id: "endurance", label: "Distance" },
+];
 
 type DraftInputs = {
   count: number;
@@ -36,24 +47,44 @@ type DraftInputs = {
 
 type ActiveWorkoutEditorProps = {
   workout: WorkoutCard;
+  customExercises: WorkoutCustomExercise[];
   isEnding: boolean;
   onEnd: () => void;
   onUpdated: (workout: WorkoutCard) => void;
+  onCustomExerciseSaved: (exercise: WorkoutCustomExercise) => void;
 };
 
-function defaultDraftForExercise(exerciseId: string): DraftInputs {
-  const exercise = getWorkoutExercise(exerciseId);
-  if (exercise?.kind === "endurance") {
+function resolveEditorExercise(
+  exerciseId: string,
+  activity: WorkoutActivityData,
+  customExercises: WorkoutCustomExercise[],
+): { id: string; name: string; kind: WorkoutExerciseKind } | null {
+  const catalog = getWorkoutExercise(exerciseId);
+  if (catalog) {
+    return catalog;
+  }
+  const custom = customExercises.find((exercise) => exercise.id === exerciseId);
+  if (custom) {
+    return custom;
+  }
+  const entry = activity[exerciseId];
+  if (!entry) {
+    return null;
+  }
+  return { id: exerciseId, name: entry.name, kind: entry.kind };
+}
+
+function defaultDraftForKind(kind: WorkoutExerciseKind): DraftInputs {
+  if (kind === "endurance") {
     return { count: DEFAULT_MINUTES, weight: DEFAULT_MILES };
   }
   return { count: DEFAULT_REPS, weight: DEFAULT_WEIGHT };
 }
 
-function formatSetBubble(exerciseId: string, set: WorkoutSet): string {
-  const exercise = getWorkoutExercise(exerciseId);
-  if (!exercise) {
-    return "?";
-  }
+function formatSetBubble(
+  exercise: { kind: WorkoutExerciseKind },
+  set: WorkoutSet,
+): string {
   if (exercise.kind === "weighted" && "weight_lbs" in set) {
     return `${set.reps} @ ${set.weight_lbs}`;
   }
@@ -63,20 +94,19 @@ function formatSetBubble(exerciseId: string, set: WorkoutSet): string {
   if (exercise.kind === "endurance" && "distance_miles" in set) {
     const endurance = set as EnduranceSet;
     const minutes = Math.round(endurance.duration_seconds / 60);
-    return `${endurance.distance_miles} mi / ${minutes}m`;
+    return `${endurance.distance_miles.toFixed(1)} mi / ${minutes}m`;
   }
   return "?";
 }
 
-function buildSetFromDraft(exerciseId: string, draft: DraftInputs): WorkoutSet | null {
-  const exercise = getWorkoutExercise(exerciseId);
-  if (!exercise) {
-    return null;
-  }
-  if (exercise.kind === "bodyweight") {
+function buildSetFromDraft(
+  kind: WorkoutExerciseKind,
+  draft: DraftInputs,
+): WorkoutSet | null {
+  if (kind === "bodyweight") {
     return { reps: draft.count };
   }
-  if (exercise.kind === "weighted") {
+  if (kind === "weighted") {
     return { weight_lbs: draft.weight, reps: draft.count };
   }
   return { duration_seconds: draft.count * 60, distance_miles: draft.weight };
@@ -84,26 +114,35 @@ function buildSetFromDraft(exerciseId: string, draft: DraftInputs): WorkoutSet |
 
 export default function ActiveWorkoutEditor({
   workout,
+  customExercises,
   isEnding,
   onEnd,
   onUpdated,
+  onCustomExerciseSaved,
 }: ActiveWorkoutEditorProps) {
   const [activity, setActivity] = useState<WorkoutActivityData>(workout.activity_data ?? {});
   const [drafts, setDrafts] = useState<Record<string, DraftInputs>>({});
-  const [isSaving, setIsSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
+  const [customName, setCustomName] = useState("");
+  const [customKind, setCustomKind] = useState<WorkoutExerciseKind | null>(null);
+  const [pendingCustom, setPendingCustom] = useState<{
+    name: string;
+    kind: WorkoutExerciseKind;
+  } | null>(null);
   const [pendingRemoveSet, setPendingRemoveSet] = useState<{
     exerciseId: string;
     index: number;
   } | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const workoutIdRef = useRef(workout.id);
+  const finishingCustomRef = useRef(false);
   const removeSetModal = useAnimatedModal();
+  const customModal = useAnimatedModal();
+  const saveCustomModal = useAnimatedModal();
 
   useEffect(() => {
     workoutIdRef.current = workout.id;
-    setActivity(workout.activity_data ?? {});
-  }, [workout.id, workout.activity_data]);
+  }, [workout.id]);
 
   useEffect(() => {
     return () => {
@@ -114,22 +153,17 @@ export default function ActiveWorkoutEditor({
   }, []);
 
   const persistActivity = async (nextActivity: WorkoutActivityData) => {
-    setIsSaving(true);
     setStatusMessage("");
-    try {
-      const response = await postWithAuth("/api/workout-update", {
-        workout_id: workoutIdRef.current,
-        activity_data: nextActivity,
-      });
-      if (!response.ok) {
-        setStatusMessage(await readErrorMessage(response));
-        return;
-      }
-      const payload = (await response.json()) as { workout: WorkoutCard };
-      onUpdated(payload.workout);
-    } finally {
-      setIsSaving(false);
+    const response = await postWithAuth("/api/workout-update", {
+      workout_id: workoutIdRef.current,
+      activity_data: nextActivity,
+    });
+    if (!response.ok) {
+      setStatusMessage(await readErrorMessage(response));
+      return;
     }
+    const payload = (await response.json()) as { workout: WorkoutCard };
+    onUpdated(payload.workout);
   };
 
   const schedulePersist = (nextActivity: WorkoutActivityData) => {
@@ -142,56 +176,152 @@ export default function ActiveWorkoutEditor({
     }, 250);
   };
 
-  const getDraft = (exerciseId: string): DraftInputs =>
-    drafts[exerciseId] ?? defaultDraftForExercise(exerciseId);
+  const getDraft = (exerciseId: string, kind: WorkoutExerciseKind): DraftInputs =>
+    drafts[exerciseId] ?? defaultDraftForKind(kind);
 
   const setDraftField = (
     exerciseId: string,
+    kind: WorkoutExerciseKind,
     field: keyof DraftInputs,
     value: number,
   ) => {
     setDrafts((previous) => ({
       ...previous,
       [exerciseId]: {
-        ...(previous[exerciseId] ?? defaultDraftForExercise(exerciseId)),
+        ...(previous[exerciseId] ?? defaultDraftForKind(kind)),
         [field]: value,
       },
     }));
   };
 
-  const onPickExercise = (exerciseId: string) => {
-    if (!exerciseId || activity[exerciseId]) {
+  const addExercise = (exercise: { id: string; name: string; kind: WorkoutExerciseKind }) => {
+    if (!exercise.id || activity[exercise.id]) {
       return;
     }
     setDrafts((previous) => ({
       ...previous,
-      [exerciseId]: defaultDraftForExercise(exerciseId),
+      [exercise.id]: defaultDraftForKind(exercise.kind),
     }));
-    schedulePersist({ ...activity, [exerciseId]: [] });
+    schedulePersist({
+      ...activity,
+      [exercise.id]: { name: exercise.name, kind: exercise.kind, sets: [] },
+    });
+  };
+
+  const onPickExercise = (exerciseId: string) => {
+    if (exerciseId === OTHER_WORKOUT_EXERCISE_ID) {
+      setCustomName("");
+      setCustomKind(null);
+      customModal.open();
+      return;
+    }
+    const exercise = resolveEditorExercise(exerciseId, activity, customExercises);
+    if (exercise) {
+      addExercise(exercise);
+    }
+  };
+
+  const onSubmitCustom = () => {
+    const name = normalizeWorkoutExerciseName(customName);
+    if (!name) {
+      setStatusMessage("Enter an exercise name.");
+      return;
+    }
+    if (name.length > WORKOUT_EXERCISE_NAME_MAX_LENGTH) {
+      setStatusMessage(`Exercise names can be at most ${WORKOUT_EXERCISE_NAME_MAX_LENGTH} characters.`);
+      return;
+    }
+    if (!customKind) {
+      setStatusMessage("Pick bodyweight, weighted, or distance.");
+      return;
+    }
+    const catalog = getCatalogExerciseByName(name);
+    if (catalog) {
+      addExercise(catalog);
+      customModal.close();
+      return;
+    }
+    const existingCustom = customExercises.find(
+      (exercise) => exercise.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (existingCustom) {
+      addExercise(existingCustom);
+      customModal.close();
+      return;
+    }
+    setPendingCustom({ name, kind: customKind });
+    customModal.close({
+      onClosed: () => saveCustomModal.open(),
+    });
+  };
+
+  const finishCustomExercise = async (save: boolean) => {
+    if (!pendingCustom || finishingCustomRef.current) {
+      return;
+    }
+    finishingCustomRef.current = true;
+    let exercise: WorkoutCustomExercise = {
+      id: crypto.randomUUID(),
+      name: pendingCustom.name,
+      kind: pendingCustom.kind,
+    };
+    if (save) {
+      const response = await postWithAuth("/api/workout-custom-exercise-save", {
+        name: pendingCustom.name,
+        kind: pendingCustom.kind,
+      });
+      if (!response.ok) {
+        setStatusMessage(await readErrorMessage(response));
+        finishingCustomRef.current = false;
+        return;
+      }
+      const payload = (await response.json()) as { exercise: WorkoutCustomExercise };
+      exercise = payload.exercise;
+      if (!getWorkoutExercise(exercise.id)) {
+        onCustomExerciseSaved(exercise);
+      }
+    }
+    addExercise(exercise);
+    saveCustomModal.close({
+      onClosed: () => {
+        setPendingCustom(null);
+        finishingCustomRef.current = false;
+      },
+    });
   };
 
   const onAddSet = (exerciseId: string) => {
-    const draft = getDraft(exerciseId);
-    const set = buildSetFromDraft(exerciseId, draft);
+    const entry = activity[exerciseId];
+    if (!entry) {
+      return;
+    }
+    const draft = getDraft(exerciseId, entry.kind);
+    const set = buildSetFromDraft(entry.kind, draft);
     if (!set) {
       setStatusMessage("Pick reps/weight before adding.");
       return;
     }
-    const next = {
+    schedulePersist({
       ...activity,
-      [exerciseId]: [...(activity[exerciseId] ?? []), set],
-    };
-    schedulePersist(next);
+      [exerciseId]: {
+        ...entry,
+        sets: [...entry.sets, set],
+      },
+    });
   };
 
   const onRemoveSet = (exerciseId: string, index: number) => {
-    const nextSets = [...(activity[exerciseId] ?? [])];
+    const entry = activity[exerciseId];
+    if (!entry) {
+      return;
+    }
+    const nextSets = [...entry.sets];
     nextSets.splice(index, 1);
     const next = { ...activity };
     if (nextSets.length === 0) {
       delete next[exerciseId];
     } else {
-      next[exerciseId] = nextSets;
+      next[exerciseId] = { ...entry, sets: nextSets };
     }
     schedulePersist(next);
   };
@@ -224,37 +354,47 @@ export default function ActiveWorkoutEditor({
   };
 
   const exerciseIds = Object.keys(activity);
-  const availableToAdd = WORKOUT_EXERCISES.filter((exercise) => !activity[exercise.id]);
+  const availableCatalog = WORKOUT_EXERCISES.filter((exercise) => !activity[exercise.id]);
+  const availableCustom = customExercises.filter((exercise) => !activity[exercise.id]);
+  const pendingRemoveEntry = pendingRemoveSet ? activity[pendingRemoveSet.exerciseId] : null;
+  const pendingRemoveSetValue =
+    pendingRemoveEntry && pendingRemoveSet
+      ? pendingRemoveEntry.sets[pendingRemoveSet.index]
+      : null;
 
   return (
     <section className="flex min-h-[33dvh] flex-col gap-3 rounded-2xl border border-border bg-surface p-3">
       <h2 className="text-sm font-semibold text-foreground">Edit workout</h2>
 
-      {availableToAdd.length > 0 ? (
-        <div className="relative">
-          <select
-            value=""
-            onChange={(event) => {
-              onPickExercise(event.target.value);
-            }}
-            className="w-full appearance-none rounded-xl border border-border bg-bg py-2.5 pl-3 pr-10 text-sm text-foreground outline-none focus:border-accent"
-            aria-label="Add exercise"
-          >
-            <option value="" disabled>
-              Add exercise…
+      <div className="relative">
+        <select
+          value=""
+          onChange={(event) => {
+            onPickExercise(event.target.value);
+          }}
+          className="w-full appearance-none rounded-xl border border-border bg-bg py-2.5 pl-3 pr-10 text-sm text-foreground outline-none focus:border-accent"
+          aria-label="Add exercise"
+        >
+          <option value="" disabled>
+            Add exercise…
+          </option>
+          {availableCatalog.map((exercise) => (
+            <option key={exercise.id} value={exercise.id}>
+              {exercise.name}
             </option>
-            {availableToAdd.map((exercise) => (
-              <option key={exercise.id} value={exercise.id}>
-                {exercise.name}
-              </option>
-            ))}
-          </select>
-          <ChevronDownIcon
-            className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-            aria-hidden
-          />
-        </div>
-      ) : null}
+          ))}
+          {availableCustom.map((exercise) => (
+            <option key={exercise.id} value={exercise.id}>
+              {exercise.name}
+            </option>
+          ))}
+          <option value={OTHER_WORKOUT_EXERCISE_ID}>Other</option>
+        </select>
+        <ChevronDownIcon
+          className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+          aria-hidden
+        />
+      </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain">
         {exerciseIds.length === 0 ? (
@@ -264,13 +404,13 @@ export default function ActiveWorkoutEditor({
         ) : null}
 
         {exerciseIds.map((exerciseId) => {
-          const exercise = getWorkoutExercise(exerciseId);
-          const sets = activity[exerciseId] ?? [];
-          const draft = getDraft(exerciseId);
-          const isEndurance = exercise?.kind === "endurance";
-          const showWeight = exercise?.kind !== "bodyweight";
-          const countOptions = isEndurance ? MINUTE_OPTIONS : REP_OPTIONS;
-          const weightOptions = isEndurance ? MILE_OPTIONS : WEIGHT_OPTIONS;
+          const entry = activity[exerciseId];
+          if (!entry) {
+            return null;
+          }
+          const draft = getDraft(exerciseId, entry.kind);
+          const isEndurance = entry.kind === "endurance";
+          const showWeight = entry.kind !== "bodyweight";
           const countLabel = isEndurance ? "Minutes" : "Reps";
           const weightLabel = isEndurance ? "Miles" : "Weight (lbs)";
 
@@ -281,12 +421,12 @@ export default function ActiveWorkoutEditor({
             >
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <p className="truncate text-sm font-semibold text-foreground">
-                  {exercise?.name ?? exerciseId}
+                  {entry.name}
                 </p>
                 <button
                   type="button"
                   className="shrink-0 text-muted hover:text-danger"
-                  aria-label={`Remove ${exercise?.name ?? exerciseId}`}
+                  aria-label={`Remove ${entry.name}`}
                   onClick={() => onRemoveExercise(exerciseId)}
                 >
                   <DeleteIcon className="h-3.5 w-3.5" />
@@ -294,9 +434,10 @@ export default function ActiveWorkoutEditor({
               </div>
 
               <DragNumberPicker
-                values={countOptions}
+                min={1}
+                step={1}
                 value={draft.count}
-                onChange={(next) => setDraftField(exerciseId, "count", next)}
+                onChange={(next) => setDraftField(exerciseId, entry.kind, "count", next)}
                 label={countLabel}
                 unit={isEndurance ? "min" : "reps"}
               />
@@ -310,10 +451,10 @@ export default function ActiveWorkoutEditor({
               </button>
 
               <div className="flex min-h-[2.75rem] min-w-0 flex-wrap content-center gap-1.5">
-                {sets.length === 0 ? (
+                {entry.sets.length === 0 ? (
                   <span className="text-xs text-muted">No sets yet</span>
                 ) : (
-                  sets.map((set, index) => (
+                  entry.sets.map((set, index) => (
                     <button
                       key={`${exerciseId}-set-${index}`}
                       type="button"
@@ -321,7 +462,7 @@ export default function ActiveWorkoutEditor({
                       className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground hover:border-danger hover:text-danger"
                       title="Tap to remove set"
                     >
-                      {formatSetBubble(exerciseId, set)}
+                      {formatSetBubble(entry, set)}
                     </button>
                   ))
                 )}
@@ -329,9 +470,11 @@ export default function ActiveWorkoutEditor({
 
               {showWeight ? (
                 <DragNumberPicker
-                  values={weightOptions}
+                  min={isEndurance ? 0.1 : 1}
+                  step={isEndurance ? 0.1 : 1}
+                  decimals={isEndurance ? 1 : undefined}
                   value={draft.weight}
-                  onChange={(next) => setDraftField(exerciseId, "weight", next)}
+                  onChange={(next) => setDraftField(exerciseId, entry.kind, "weight", next)}
                   label={weightLabel}
                   unit={isEndurance ? "mi" : "lbs"}
                 />
@@ -342,6 +485,8 @@ export default function ActiveWorkoutEditor({
           );
         })}
       </div>
+
+      <WorkoutPhotoShare workout={workout} onUpdated={onUpdated} />
 
       {statusMessage ? <p className="text-xs text-danger">{statusMessage}</p> : null}
 
@@ -354,6 +499,76 @@ export default function ActiveWorkoutEditor({
         End workout
       </Button>
 
+      <AnimatedModal
+        isPresented={customModal.isPresented}
+        isClosing={customModal.isClosing}
+        onClose={customModal.close}
+        ariaLabel="Add custom exercise"
+        title="Other exercise"
+        panelClassName="max-w-sm bg-bg shadow-xl"
+      >
+        <div className="space-y-3 px-4 pb-4 pt-1">
+          <TextField
+            label="Name"
+            value={customName}
+            onChange={(event) => setCustomName(event.target.value)}
+            placeholder="Exercise name"
+            maxLength={WORKOUT_EXERCISE_NAME_MAX_LENGTH}
+            autoComplete="off"
+          />
+          <div className="flex flex-wrap gap-2">
+            {CUSTOM_KINDS.map((kind) => (
+              <Button
+                key={kind.id}
+                type="button"
+                size="sm"
+                variant={customKind === kind.id ? "primary" : "secondary"}
+                onClick={() => setCustomKind(kind.id)}
+              >
+                {kind.label}
+              </Button>
+            ))}
+          </div>
+          <Button type="button" className="w-full" onClick={onSubmitCustom}>
+            Add exercise
+          </Button>
+        </div>
+      </AnimatedModal>
+
+      <AnimatedModal
+        isPresented={saveCustomModal.isPresented}
+        isClosing={saveCustomModal.isClosing}
+        onClose={() => {
+          void finishCustomExercise(false);
+        }}
+        ariaLabel="Save custom exercise"
+        title="Save this exercise?"
+        panelClassName="max-w-sm bg-bg shadow-xl"
+      >
+        <div className="space-y-3 px-4 pb-4 pt-1">
+          <p className="text-sm text-foreground">
+            Save {pendingCustom?.name ?? "this exercise"} so other people can pick it too?
+          </p>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              className="flex-1"
+              onClick={() => void finishCustomExercise(false)}
+            >
+              Just this workout
+            </Button>
+            <Button
+              type="button"
+              className="flex-1"
+              onClick={() => void finishCustomExercise(true)}
+            >
+              Save
+            </Button>
+          </div>
+        </div>
+      </AnimatedModal>
+
       <DestructiveConfirmAnimatedModal
         isPresented={removeSetModal.isPresented}
         isClosing={removeSetModal.isClosing}
@@ -361,13 +576,8 @@ export default function ActiveWorkoutEditor({
         onConfirm={onConfirmRemoveSet}
         title="Confirm remove set?"
         message={
-          pendingRemoveSet
-            ? formatSetBubble(
-                pendingRemoveSet.exerciseId,
-                (activity[pendingRemoveSet.exerciseId] ?? [])[pendingRemoveSet.index] ?? {
-                  reps: 0,
-                },
-              )
+          pendingRemoveEntry && pendingRemoveSetValue
+            ? formatSetBubble(pendingRemoveEntry, pendingRemoveSetValue)
             : ""
         }
         cancelLabel="No"

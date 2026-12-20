@@ -1101,8 +1101,23 @@ export type EnduranceSet = {
 
 export type WorkoutSet = BodyweightSet | WeightedSet | EnduranceSet;
 
-/** Keys are catalog exercise ids; values are ordered sets for that exercise. */
-export type WorkoutActivityData = Record<string, WorkoutSet[]>;
+export type WorkoutActivityEntry = {
+  name: string;
+  kind: WorkoutExerciseKind;
+  sets: WorkoutSet[];
+};
+
+/**
+ * Parsed activity keyed by catalog id, saved custom id, or unsaved custom id.
+ * Storage still writes catalog exercises as set arrays; custom exercises store name/kind/sets.
+ */
+export type WorkoutActivityData = Record<string, WorkoutActivityEntry>;
+
+export type WorkoutCustomExercise = {
+  id: string;
+  name: string;
+  kind: WorkoutExerciseKind;
+};
 
 export type WorkoutUserSummary = {
   user_id: string;
@@ -1200,11 +1215,29 @@ export type WorkoutHomeResponse = {
   activity_days: WorkoutActivityDay[];
   daily_overview: WorkoutDailyOverview | null;
   workout_profile: UserWorkoutProfile;
+  custom_exercises: WorkoutCustomExercise[];
   my_workouts: {
     items: WorkoutCard[];
     next_cursor: string | null;
   };
   groups: WorkoutGroupSummary[];
+};
+
+export type WorkoutCustomExerciseSaveRequest = {
+  name?: string;
+  kind?: WorkoutExerciseKind;
+};
+
+export type WorkoutCustomExerciseSaveResponse = {
+  exercise: WorkoutCustomExercise;
+};
+
+export type WorkoutSharePostRequest = {
+  workout_id?: string;
+};
+
+export type WorkoutSharePostResponse = {
+  post_id: string;
 };
 
 /** off = none; few = end-workout only; all = start + end */

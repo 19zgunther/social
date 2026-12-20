@@ -1,5 +1,6 @@
 import { prisma } from "@/app/lib/prisma";
-import { getWorkoutExercise, WORKOUT_EXERCISES } from "@/app/lib/workoutExercises";
+import { WORKOUT_EXERCISES } from "@/app/lib/workoutExercises";
+import type { WorkoutExerciseKind } from "@/app/types/interfaces";
 import { parseWorkoutActivityData } from "@/app/lib/workouts/workoutHelpers";
 import { generateDailyOverviewSuggestions } from "@/app/lib/workouts/suggestionsLlm";
 import { generateDailyOverviewTitle } from "@/app/lib/workouts/titleLlm";
@@ -94,20 +95,16 @@ function daysBetween(later: Date, earlier: Date): number {
 }
 
 function setBestValue(
-  exerciseId: string,
+  kind: WorkoutExerciseKind,
   set: { reps?: number; weight_lbs?: number; distance_miles?: number },
 ): { value: number; label: string } | null {
-  const exercise = getWorkoutExercise(exerciseId);
-  if (!exercise) {
-    return null;
-  }
-  if (exercise.kind === "weighted" && typeof set.weight_lbs === "number") {
+  if (kind === "weighted" && typeof set.weight_lbs === "number") {
     return { value: set.weight_lbs, label: `${set.weight_lbs} lbs` };
   }
-  if (exercise.kind === "bodyweight" && typeof set.reps === "number") {
+  if (kind === "bodyweight" && typeof set.reps === "number") {
     return { value: set.reps, label: `${set.reps} reps` };
   }
-  if (exercise.kind === "endurance" && typeof set.distance_miles === "number") {
+  if (kind === "endurance" && typeof set.distance_miles === "number") {
     return { value: set.distance_miles, label: `${set.distance_miles.toFixed(1)} mi` };
   }
   return null;
@@ -142,6 +139,7 @@ export async function buildWorkoutDailyFacts(input: {
 
   const recentCounts = new Map<string, number>();
   const lastPerformed = new Map<string, Date>();
+  const exerciseNames = new Map<string, string>();
   const prByExercise = new Map<
     string,
     { value: number; label: string; at: Date; previousValue: number | null }
@@ -159,18 +157,18 @@ export async function buildWorkoutDailyFacts(input: {
       prevMonthWorkoutCount += 1;
     }
 
-    for (const [exerciseId, sets] of Object.entries(activity)) {
-      const exercise = getWorkoutExercise(exerciseId);
-      if (!exercise || sets.length === 0) {
+    for (const [exerciseId, entry] of Object.entries(activity)) {
+      if (entry.sets.length === 0) {
         continue;
       }
+      exerciseNames.set(exerciseId, entry.name);
       lastPerformed.set(exerciseId, workout.started_at);
       if (workout.started_at >= monthAgo) {
-        recentCounts.set(exerciseId, (recentCounts.get(exerciseId) ?? 0) + sets.length);
+        recentCounts.set(exerciseId, (recentCounts.get(exerciseId) ?? 0) + entry.sets.length);
       }
-      for (const set of sets) {
-        const best = setBestValue(exerciseId, set);
-        if (exercise.kind === "endurance" && "distance_miles" in set) {
+      for (const set of entry.sets) {
+        const best = setBestValue(entry.kind, set);
+        if (entry.kind === "endurance" && "distance_miles" in set) {
           if (workout.started_at >= monthAgo) {
             monthDistance += set.distance_miles;
           } else if (workout.started_at >= twoMonthsAgo) {
@@ -203,7 +201,7 @@ export async function buildWorkoutDailyFacts(input: {
   const recentFocusIds = [...recentCounts.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3)
-    .map(([id]) => getWorkoutExercise(id)?.name ?? id);
+    .map(([id]) => exerciseNames.get(id) ?? id);
   const recentFocus = recentFocusIds.length > 0 ? recentFocusIds.join(", ") : null;
 
   let neglectedExercise: string | null = null;
@@ -225,7 +223,7 @@ export async function buildWorkoutDailyFacts(input: {
   for (const [exerciseId, pr] of prByExercise.entries()) {
     if (pr.at.getTime() >= latestPrAt) {
       latestPrAt = pr.at.getTime();
-      const name = getWorkoutExercise(exerciseId)?.name ?? exerciseId;
+      const name = exerciseNames.get(exerciseId) ?? exerciseId;
       lastPrSummary = `Last PR was ${daysBetween(now, pr.at)} days ago for ${name} (${pr.label}).`;
     }
   }
@@ -236,20 +234,20 @@ export async function buildWorkoutDailyFacts(input: {
   }
   for (const [exerciseId, pr] of prByExercise.entries()) {
     if (pr.previousValue && pr.previousValue > 0 && pr.value >= pr.previousValue * 2 && pr.at >= monthAgo) {
-      const name = getWorkoutExercise(exerciseId)?.name ?? exerciseId;
+      const name = exerciseNames.get(exerciseId) ?? exerciseId;
       monthCompareSummary = `In the last month ${name} PR jumped from ${pr.previousValue} to ${pr.label}.`;
       break;
     }
   }
 
   const prLines = [...prByExercise.entries()].map(([exerciseId, pr]) => {
-    const name = getWorkoutExercise(exerciseId)?.name ?? exerciseId;
+    const name = exerciseNames.get(exerciseId) ?? exerciseId;
     const days = daysBetween(now, pr.at);
     const prev = pr.previousValue !== null ? `, previous best ${pr.previousValue}` : "";
     return `${name}: PR ${pr.label} (${days} days ago${prev})`;
   });
   const lastLines = [...lastPerformed.entries()].map(([exerciseId, at]) => {
-    const name = getWorkoutExercise(exerciseId)?.name ?? exerciseId;
+    const name = exerciseNames.get(exerciseId) ?? exerciseId;
     return `${name}: last done ${daysBetween(now, at)} days ago`;
   });
 

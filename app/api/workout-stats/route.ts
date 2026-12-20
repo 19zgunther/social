@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { authCheck } from "@/app/api/auth_utils";
-import { getWorkoutExercise, WORKOUT_EXERCISES } from "@/app/lib/workoutExercises";
+import { WORKOUT_EXERCISES } from "@/app/lib/workoutExercises";
 import {
   autoEndStaleWorkoutsForUser,
   buildWorkoutStats,
@@ -20,12 +20,6 @@ export async function POST(request: Request) {
     const body = (await request.json().catch(() => ({}))) as WorkoutStatsRequest;
     const defaultExercise = WORKOUT_EXERCISES[0]?.id ?? "squats";
     const exerciseId = body.exercise_id?.trim() || defaultExercise;
-    if (!getWorkoutExercise(exerciseId)) {
-      return NextResponse.json(
-        { error: { code: "invalid_exercise", message: "Unknown exercise_id." } },
-        { status: 400 },
-      );
-    }
     const range: WorkoutStatsRange =
       body.range && VALID_RANGES.has(body.range) ? body.range : "monthly";
 

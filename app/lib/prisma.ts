@@ -30,7 +30,16 @@ const globalForPrisma = globalThis as unknown as {
 };
 
 const pgPool = globalForPrisma.pgPool ?? createPgPool();
-export const prisma = globalForPrisma.prisma ?? createPrismaClient(pgPool);
+
+function prismaClientHasGeneratedModels(client: PrismaClientInstance): boolean {
+  return "custom_workout_exercises" in client;
+}
+
+const cachedPrisma = globalForPrisma.prisma;
+export const prisma =
+  cachedPrisma && prismaClientHasGeneratedModels(cachedPrisma)
+    ? cachedPrisma
+    : createPrismaClient(pgPool);
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.pgPool = pgPool;

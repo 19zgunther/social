@@ -8,15 +8,26 @@ const DEBUG = "[DragNumberPicker]";
 const PX_PER_STEP = 12;
 
 type DragNumberPickerProps = {
-  values: number[];
+  min: number;
+  step: number;
   value: number;
   onChange: (next: number) => void;
   label: string;
   unit?: string;
+  decimals?: number;
 };
 
-function clampIndex(index: number, length: number): number {
-  return Math.min(length - 1, Math.max(0, index));
+function roundToStep(value: number, min: number, step: number): number {
+  const steps = Math.max(0, Math.round((value - min) / step));
+  const next = min + steps * step;
+  return Number(next.toFixed(6));
+}
+
+function formatPickerValue(value: number, decimals: number | undefined): string {
+  if (typeof decimals === "number") {
+    return value.toFixed(decimals);
+  }
+  return String(value);
 }
 
 /**
@@ -24,34 +35,36 @@ function clampIndex(index: number, length: number): number {
  * No portal / overlay — the chip itself is the drag surface.
  */
 export default function DragNumberPicker({
-  values,
+  min,
+  step,
   value,
   onChange,
   label,
   unit,
+  decimals,
 }: DragNumberPickerProps) {
-  const [displayValue, setDisplayValue] = useState(value);
+  const [dragValue, setDragValue] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
+  const displayValue = dragValue ?? value;
 
   const rootRef = useRef<HTMLButtonElement | null>(null);
-  const valuesRef = useRef(values);
+  const minRef = useRef(min);
+  const stepRef = useRef(step);
   const valueRef = useRef(value);
   const onChangeRef = useRef(onChange);
   const dragRef = useRef<{
     pointerId: number;
     startY: number;
-    startIndex: number;
+    startValue: number;
   } | null>(null);
 
   useEffect(() => {
-    valuesRef.current = values;
-  }, [values]);
+    minRef.current = min;
+    stepRef.current = step;
+  }, [min, step]);
 
   useEffect(() => {
     valueRef.current = value;
-    if (!dragRef.current) {
-      setDisplayValue(value);
-    }
   }, [value]);
 
   useEffect(() => {
@@ -64,12 +77,9 @@ export default function DragNumberPicker({
       return;
     }
 
-    const emit = (index: number, reason: string) => {
-      const next = valuesRef.current[clampIndex(index, valuesRef.current.length)];
-      if (typeof next !== "number") {
-        return;
-      }
-      setDisplayValue(next);
+    const emit = (nextRaw: number, reason: string) => {
+      const next = roundToStep(nextRaw, minRef.current, stepRef.current);
+      setDragValue(next);
       if (next !== valueRef.current) {
         console.log(DEBUG, "onChange", { label, next, reason });
         onChangeRef.current(next);
@@ -80,18 +90,16 @@ export default function DragNumberPicker({
       if (event.pointerType === "mouse" && event.button !== 0) {
         return;
       }
-      const startIndex = Math.max(0, valuesRef.current.indexOf(valueRef.current));
       dragRef.current = {
         pointerId: event.pointerId,
         startY: event.clientY,
-        startIndex,
+        startValue: valueRef.current,
       };
       setDragging(true);
       console.log(DEBUG, "pointerdown", {
         label,
         pointerId: event.pointerId,
         startY: event.clientY,
-        startIndex,
         value: valueRef.current,
       });
       try {
@@ -110,8 +118,7 @@ export default function DragNumberPicker({
       }
       const deltaY = drag.startY - event.clientY;
       const steps = Math.round(deltaY / PX_PER_STEP);
-      const nextIndex = clampIndex(drag.startIndex + steps, valuesRef.current.length);
-      emit(nextIndex, "pointermove");
+      emit(drag.startValue + steps * stepRef.current, "pointermove");
       event.preventDefault();
     };
 
@@ -122,16 +129,16 @@ export default function DragNumberPicker({
       }
       const deltaY = drag.startY - event.clientY;
       const steps = Math.round(deltaY / PX_PER_STEP);
-      const nextIndex = clampIndex(drag.startIndex + steps, valuesRef.current.length);
+      const next = drag.startValue + steps * stepRef.current;
       console.log(DEBUG, "pointerup", {
         label,
         deltaY,
         steps,
-        nextIndex,
-        next: valuesRef.current[nextIndex],
+        next,
       });
-      emit(nextIndex, "pointerup");
+      emit(next, "pointerup");
       dragRef.current = null;
+      setDragValue(null);
       setDragging(false);
       if (root.hasPointerCapture(event.pointerId)) {
         root.releasePointerCapture(event.pointerId);
@@ -165,7 +172,9 @@ export default function DragNumberPicker({
       }`}
       style={{ touchAction: "none" }}
     >
-      <span className="text-base font-semibold leading-none">{displayValue}</span>
+      <span className="text-base font-semibold leading-none">
+        {formatPickerValue(displayValue, decimals)}
+      </span>
       {unit ? <span className="text-xs font-medium text-muted">{unit}</span> : null}
     </button>
   );

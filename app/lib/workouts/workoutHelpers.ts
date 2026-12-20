@@ -5,15 +5,17 @@ import {
   listDefaultWorkoutImageKeys,
   pickDefaultWorkoutImageKeyFromList,
 } from "@/app/lib/defaultWorkoutImages";
-import { getWorkoutExercise } from "@/app/lib/workoutExercises";
+import {
+  activityDataToStorage,
+  getWorkoutExercise,
+  parseWorkoutActivityData,
+} from "@/app/lib/workoutExercises";
 import {
   estimateWorkoutCalories,
   weightToLbs,
 } from "@/app/lib/workouts/workoutCalories";
 import { prisma } from "@/app/lib/prisma";
 import type {
-  BodyweightSet,
-  EnduranceSet,
   PostCommentNode,
   WorkoutActivityData,
   WorkoutActivityDay,
@@ -25,11 +27,13 @@ import type {
   WorkoutNotificationPreference,
   WorkoutStatPoint,
   WorkoutStatsMetric,
-  WorkoutSet,
+  WorkoutCustomExercise,
+  WorkoutExerciseKind,
   WorkoutStatsRange,
   WorkoutStatsResponse,
-  WeightedSet,
 } from "@/app/types/interfaces";
+
+export { parseWorkoutActivityData };
 
 export const WORKOUT_AUTO_END_MS = 12 * 60 * 60 * 1000;
 export const WORKOUT_FEED_DEFAULT_LIMIT = 10;
@@ -151,90 +155,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function asFiniteNumber(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    return null;
-  }
-  return value;
-}
-
-function normalizeBodyweightSet(raw: unknown): BodyweightSet | null {
-  if (!isRecord(raw)) {
-    return null;
-  }
-  const reps = asFiniteNumber(raw.reps);
-  if (reps === null || reps < 0) {
-    return null;
-  }
-  return { reps };
-}
-
-function normalizeWeightedSet(raw: unknown): WeightedSet | null {
-  if (!isRecord(raw)) {
-    return null;
-  }
-  const weightLbs = asFiniteNumber(raw.weight_lbs);
-  const reps = asFiniteNumber(raw.reps);
-  if (weightLbs === null || weightLbs < 0 || reps === null || reps < 0) {
-    return null;
-  }
-  return { weight_lbs: weightLbs, reps };
-}
-
-function normalizeEnduranceSet(raw: unknown): EnduranceSet | null {
-  if (!isRecord(raw)) {
-    return null;
-  }
-  const durationSeconds = asFiniteNumber(raw.duration_seconds);
-  const distanceMiles = asFiniteNumber(raw.distance_miles);
-  if (
-    durationSeconds === null ||
-    durationSeconds < 0 ||
-    distanceMiles === null ||
-    distanceMiles < 0
-  ) {
-    return null;
-  }
-  return { duration_seconds: durationSeconds, distance_miles: distanceMiles };
-}
-
-export function parseWorkoutActivityData(raw: unknown): WorkoutActivityData {
-  if (!isRecord(raw)) {
-    return {};
-  }
-  const result: WorkoutActivityData = {};
-  for (const [exerciseId, setsRaw] of Object.entries(raw)) {
-    const exercise = getWorkoutExercise(exerciseId);
-    if (!exercise || !Array.isArray(setsRaw)) {
-      continue;
-    }
-    const sets: WorkoutSet[] = [];
-    for (const setRaw of setsRaw) {
-      if (exercise.kind === "bodyweight") {
-        const set = normalizeBodyweightSet(setRaw);
-        if (set) {
-          sets.push(set);
-        }
-      } else if (exercise.kind === "weighted") {
-        const set = normalizeWeightedSet(setRaw);
-        if (set) {
-          sets.push(set);
-        }
-      } else {
-        const set = normalizeEnduranceSet(setRaw);
-        if (set) {
-          sets.push(set);
-        }
-      }
-    }
-    // Keep empty arrays so an exercise can be added before any sets are logged.
-    result[exerciseId] = sets;
-  }
-  return result;
-}
-
 export function activityDataToJson(activity: WorkoutActivityData): Prisma.InputJsonValue {
-  return activity as unknown as Prisma.InputJsonValue;
+  return activityDataToStorage(activity) as unknown as Prisma.InputJsonValue;
 }
 
 export function summarizeWorkoutTotals(activity: WorkoutActivityData): {
@@ -250,16 +172,15 @@ export function summarizeWorkoutTotals(activity: WorkoutActivityData): {
   let setCount = 0;
   const exerciseIds = Object.keys(activity);
   for (const exerciseId of exerciseIds) {
-    const exercise = getWorkoutExercise(exerciseId);
-    const sets = activity[exerciseId] ?? [];
-    setCount += sets.length;
-    if (!exercise) {
+    const entry = activity[exerciseId];
+    if (!entry) {
       continue;
     }
-    for (const set of sets) {
-      if (exercise.kind === "weighted" && "weight_lbs" in set && "reps" in set) {
+    setCount += entry.sets.length;
+    for (const set of entry.sets) {
+      if (entry.kind === "weighted" && "weight_lbs" in set && "reps" in set) {
         totalLiftedLbs += set.weight_lbs * set.reps;
-      } else if (exercise.kind === "endurance" && "distance_miles" in set) {
+      } else if (entry.kind === "endurance" && "distance_miles" in set) {
         totalDistanceMiles += set.distance_miles;
         totalDurationSeconds += set.duration_seconds;
       }
@@ -500,6 +421,43 @@ export function clampFeedLimit(limit: number | undefined): number {
   return Math.min(WORKOUT_FEED_MAX_LIMIT, Math.max(1, Math.floor(limit)));
 }
 
+export async function listCustomWorkoutExercises(): Promise<WorkoutCustomExercise[]> {
+  const rows = await prisma.custom_workout_exercises.findMany({
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, kind: true },
+  });
+  return rows.flatMap((row) => {
+    if (row.kind !== "bodyweight" && row.kind !== "weighted" && row.kind !== "endurance") {
+      return [];
+    }
+    return [{ id: row.id, name: row.name, kind: row.kind }];
+  });
+}
+
+async function resolveWorkoutExerciseKind(
+  exerciseId: string,
+  workouts: Array<{ activity_data: Prisma.JsonValue }>,
+): Promise<WorkoutExerciseKind | undefined> {
+  const catalog = getWorkoutExercise(exerciseId);
+  if (catalog) {
+    return catalog.kind;
+  }
+  const custom = await prisma.custom_workout_exercises.findUnique({
+    where: { id: exerciseId },
+    select: { kind: true },
+  });
+  if (custom?.kind === "bodyweight" || custom?.kind === "weighted" || custom?.kind === "endurance") {
+    return custom.kind;
+  }
+  for (const workout of workouts) {
+    const entry = parseWorkoutActivityData(workout.activity_data)[exerciseId];
+    if (entry) {
+      return entry.kind;
+    }
+  }
+  return undefined;
+}
+
 function rangeStartDate(range: WorkoutStatsRange, now = new Date()): Date {
   const start = new Date(now);
   if (range === "weekly") {
@@ -535,8 +493,8 @@ export async function buildWorkoutStats(input: {
   let exercisesPastMonth = 0;
   for (const workout of recentWorkouts) {
     const activity = parseWorkoutActivityData(workout.activity_data);
-    for (const sets of Object.values(activity)) {
-      if (sets.length > 0) {
+    for (const entry of Object.values(activity)) {
+      if (entry.sets.length > 0) {
         exercisesPastMonth += 1;
       }
     }
@@ -554,11 +512,11 @@ export async function buildWorkoutStats(input: {
     },
   });
 
-  const exercise = getWorkoutExercise(input.exerciseId);
+  const kind = await resolveWorkoutExerciseKind(input.exerciseId, seriesWorkouts);
   const metric: WorkoutStatsMetric =
-    exercise?.kind === "endurance"
+    kind === "endurance"
       ? "max_distance_miles"
-      : exercise?.kind === "bodyweight"
+      : kind === "bodyweight"
         ? "max_reps"
         : "max_weight_lbs";
   const unitLabel =
@@ -567,12 +525,12 @@ export async function buildWorkoutStats(input: {
   const series: WorkoutStatPoint[] = [];
   for (const workout of seriesWorkouts) {
     const activity = parseWorkoutActivityData(workout.activity_data);
-    const sets = activity[input.exerciseId] ?? [];
-    if (sets.length === 0) {
+    const entry = activity[input.exerciseId];
+    if (!entry || entry.sets.length === 0) {
       continue;
     }
     let best = 0;
-    for (const set of sets) {
+    for (const set of entry.sets) {
       if (metric === "max_weight_lbs" && "weight_lbs" in set) {
         best = Math.max(best, set.weight_lbs);
       } else if (metric === "max_reps" && "reps" in set) {

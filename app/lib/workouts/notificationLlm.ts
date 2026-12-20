@@ -1,4 +1,3 @@
-import { getWorkoutExercise } from "@/app/lib/workoutExercises";
 import {
   countWorkoutDays,
   summarizeWorkoutTotals,
@@ -67,8 +66,9 @@ function fallbackEndBody(username: string, activity: WorkoutActivityData): strin
   }
   if (totals.totalDistanceMiles > 0) {
     const miles = totals.totalDistanceMiles.toFixed(1);
-    const enduranceNames = Object.keys(activity)
-      .map((id) => getWorkoutExercise(id)?.name.toLowerCase())
+    const enduranceNames = Object.values(activity)
+      .filter((entry) => entry.kind === "endurance")
+      .map((entry) => entry.name.toLowerCase())
       .filter(Boolean);
     const verb = enduranceNames[0] ?? "moved";
     return `${username} ${verb} ${miles} mi`;

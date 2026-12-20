@@ -1,4 +1,4 @@
-import { getWorkoutExercise } from "@/app/lib/workoutExercises";
+import { catalogExerciseIdForActivity } from "@/app/lib/workoutExercises";
 import type {
   BodyweightSet,
   EnduranceSet,
@@ -142,24 +142,19 @@ function estimateEnduranceCalories(
 
 function estimateLiftingCalories(
   exerciseId: string,
+  kind: "bodyweight" | "weighted",
   sets: WorkoutSet[],
   weightLbs: number,
 ): number {
-  const exercise = getWorkoutExercise(exerciseId);
-  if (!exercise || (exercise.kind !== "bodyweight" && exercise.kind !== "weighted")) {
-    return 0;
-  }
   let calories = 0;
   sets.forEach((set, index) => {
     const reps =
-      exercise.kind === "weighted"
-        ? (set as WeightedSet).reps
-        : (set as BodyweightSet).reps;
+      kind === "weighted" ? (set as WeightedSet).reps : (set as BodyweightSet).reps;
     if (!Number.isFinite(reps) || reps <= 0) {
       return;
     }
     const loadLbs =
-      exercise.kind === "weighted" && "weight_lbs" in set
+      kind === "weighted" && "weight_lbs" in set
         ? (set as WeightedSet).weight_lbs
         : weightLbs;
     const workSeconds = reps * SECONDS_PER_REP;
@@ -167,7 +162,7 @@ function estimateLiftingCalories(
     const minutes = (workSeconds + restSeconds) / 60;
     const met = liftingMet({
       exerciseId,
-      kind: exercise.kind === "weighted" ? "weighted" : "bodyweight",
+      kind,
       reps,
       loadLbs,
       bodyWeightLbs: weightLbs,
@@ -186,16 +181,16 @@ export function estimateWorkoutCalories(
   }
   let total = 0;
   let counted = false;
-  for (const [exerciseId, sets] of Object.entries(activity)) {
-    const exercise = getWorkoutExercise(exerciseId);
-    if (!exercise || sets.length === 0) {
+  for (const [exerciseId, entry] of Object.entries(activity)) {
+    if (entry.sets.length === 0) {
       continue;
     }
     counted = true;
-    if (exercise.kind === "endurance") {
-      total += estimateEnduranceCalories(exerciseId, sets, weightLbs);
+    const catalogId = catalogExerciseIdForActivity(exerciseId, entry.name);
+    if (entry.kind === "endurance") {
+      total += estimateEnduranceCalories(catalogId, entry.sets, weightLbs);
     } else {
-      total += estimateLiftingCalories(exerciseId, sets, weightLbs);
+      total += estimateLiftingCalories(catalogId, entry.kind, entry.sets, weightLbs);
     }
   }
   if (!counted) {

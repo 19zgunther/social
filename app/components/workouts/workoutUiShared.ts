@@ -1,5 +1,4 @@
 import type { WorkoutActivityData, WorkoutCard } from "@/app/types/interfaces";
-import { getWorkoutExercise } from "@/app/lib/workoutExercises";
 
 export const postWithAuth = async (path: string, body: unknown): Promise<Response> =>
   fetch(path, {
@@ -23,14 +22,16 @@ export function workoutOverviewText(activity: WorkoutActivityData): string {
   let lifted = 0;
   let miles = 0;
   for (const exerciseId of exerciseIds) {
-    const exercise = getWorkoutExercise(exerciseId);
-    const sets = activity[exerciseId] ?? [];
-    setCount += sets.length;
-    for (const set of sets) {
-      if (exercise?.kind === "weighted" && "weight_lbs" in set && "reps" in set) {
+    const entry = activity[exerciseId];
+    if (!entry) {
+      continue;
+    }
+    setCount += entry.sets.length;
+    for (const set of entry.sets) {
+      if (entry.kind === "weighted" && "weight_lbs" in set && "reps" in set) {
         lifted += set.weight_lbs * set.reps;
       }
-      if (exercise?.kind === "endurance" && "distance_miles" in set) {
+      if (entry.kind === "endurance" && "distance_miles" in set) {
         miles += set.distance_miles;
       }
     }

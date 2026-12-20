@@ -1,5 +1,4 @@
 import OpenAI from "openai";
-import { getWorkoutExercise } from "@/app/lib/workoutExercises";
 import type { WorkoutActivityData } from "@/app/types/interfaces";
 
 export const OPENAI_MODEL = "gpt-4o-mini";
@@ -96,9 +95,8 @@ export async function workoutChatCompletion(input: {
 
 export function formatActivityForPrompt(activity: WorkoutActivityData): string {
   const lines: string[] = [];
-  for (const [exerciseId, sets] of Object.entries(activity)) {
-    const exercise = getWorkoutExercise(exerciseId);
-    lines.push(`${exercise?.name ?? exerciseId}: ${JSON.stringify(sets)}`);
+  for (const [exerciseId, entry] of Object.entries(activity)) {
+    lines.push(`${entry.name || exerciseId}: ${JSON.stringify(entry.sets)}`);
   }
   return lines.length > 0 ? lines.join("\n") : "(empty)";
 }

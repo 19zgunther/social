@@ -9,6 +9,7 @@ import WorkoutActivityHeatmap from "@/app/components/workouts/WorkoutActivityHea
 import WorkoutDailyOverview from "@/app/components/workouts/WorkoutDailyOverview";
 import WorkoutFeedRow from "@/app/components/workouts/WorkoutFeedRow";
 import WorkoutMaxWeightChart from "@/app/components/workouts/WorkoutMaxWeightChart";
+import WorkoutPhotoShare from "@/app/components/workouts/WorkoutPhotoShare";
 import {
   CreateWorkoutGroupModal,
   ManageWorkoutGroupModal,
@@ -24,6 +25,7 @@ import type {
   UserWorkoutProfile,
   WorkoutActivityDay,
   WorkoutCard,
+  WorkoutCustomExercise,
   WorkoutDailyOverview as WorkoutDailyOverviewData,
   WorkoutDailyOverviewResponse,
   WorkoutGroupDetail,
@@ -64,6 +66,8 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
   const [isSavingWeight, setIsSavingWeight] = useState(false);
   const [myWorkouts, setMyWorkouts] = useState<WorkoutCard[]>([]);
   const [myCursor, setMyCursor] = useState<string | null>(null);
+  const [customExercises, setCustomExercises] = useState<WorkoutCustomExercise[]>([]);
+  const [photoWorkout, setPhotoWorkout] = useState<WorkoutCard | null>(null);
   const [groups, setGroups] = useState<WorkoutGroupSummary[]>([]);
   const [chartExerciseId, setChartExerciseId] = useState(
     WORKOUT_EXERCISES[0]?.id ?? "squats",
@@ -75,6 +79,7 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
   const createGroupModal = useAnimatedModal();
   const manageGroupModal = useAnimatedModal();
   const weightModal = useAnimatedModal();
+  const photoModal = useAnimatedModal();
 
   const loadHome = useCallback(async () => {
     setIsLoading(true);
@@ -97,6 +102,7 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
       setChartRange(payload.stats.range);
       setMyWorkouts(payload.my_workouts.items);
       setMyCursor(payload.my_workouts.next_cursor);
+      setCustomExercises(payload.custom_exercises ?? []);
       setGroups(payload.groups);
     } catch {
       setStatusMessage("Failed to load workouts.");
@@ -317,10 +323,19 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4">
         {activeWorkout ? (
           <ActiveWorkoutEditor
+            key={activeWorkout.id}
             workout={activeWorkout}
+            customExercises={customExercises}
             isEnding={isMutating}
             onEnd={() => void onEndWorkout()}
             onUpdated={onActiveWorkoutUpdated}
+            onCustomExerciseSaved={(exercise) => {
+              setCustomExercises((previous) =>
+                [...previous.filter((row) => row.id !== exercise.id), exercise].sort((a, b) =>
+                  a.name.localeCompare(b.name),
+                ),
+              );
+            }}
           />
         ) : (
           <StartWorkoutButton
@@ -356,6 +371,11 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
                   style={STATS_SELECT_CHEVRON_STYLE}
                 >
                   {WORKOUT_EXERCISES.map((exercise) => (
+                    <option key={exercise.id} value={exercise.id}>
+                      {exercise.name}
+                    </option>
+                  ))}
+                  {customExercises.map((exercise) => (
                     <option key={exercise.id} value={exercise.id}>
                       {exercise.name}
                     </option>
@@ -400,7 +420,10 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
           nextCursor={myCursor}
           feedKind="mine"
           currentUserId={currentUserId}
-          onOpenWorkout={() => undefined}
+          onOpenWorkout={(card) => {
+            setPhotoWorkout(card);
+            photoModal.open();
+          }}
           onItemsChange={(items, nextCursor) => {
             setMyWorkouts(items);
             setMyCursor(nextCursor);
@@ -459,7 +482,13 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
                     <MoreIcon className="h-4 w-4" />
                   </IconButton>
                 }
-                onOpenWorkout={() => undefined}
+                onOpenWorkout={(card) => {
+                  if (card.user_id !== currentUserId) {
+                    return;
+                  }
+                  setPhotoWorkout(card);
+                  photoModal.open();
+                }}
                 onItemsChange={(items, nextCursor) => {
                   setGroups((rows) =>
                     rows.map((row) =>
@@ -518,6 +547,47 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
           }
         }}
       />
+
+      <AnimatedModal
+        isPresented={photoModal.isPresented}
+        isClosing={photoModal.isClosing}
+        onClose={() => {
+          photoModal.close({
+            onClosed: () => setPhotoWorkout(null),
+          });
+        }}
+        ariaLabel="Workout photo"
+        title="Workout photo"
+        panelClassName="max-w-sm bg-bg shadow-xl"
+      >
+        <div className="space-y-3 px-4 pb-4 pt-1">
+          {photoWorkout ? (
+            <WorkoutPhotoShare
+              workout={photoWorkout}
+              onUpdated={(workout) => {
+                setPhotoWorkout(workout);
+                setMyWorkouts((previous) =>
+                  previous.map((row) => (row.id === workout.id ? workout : row)),
+                );
+                setGroups((rows) =>
+                  rows.map((group) => ({
+                    ...group,
+                    feed: {
+                      ...group.feed,
+                      items: group.feed.items.map((row) =>
+                        row.id === workout.id ? workout : row,
+                      ),
+                    },
+                  })),
+                );
+                if (activeWorkout?.id === workout.id) {
+                  setActiveWorkout(workout);
+                }
+              }}
+            />
+          ) : null}
+        </div>
+      </AnimatedModal>
 
       <AnimatedModal
         isPresented={weightModal.isPresented}

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { authCheck } from "@/app/api/auth_utils";
+import { mainBucketUserObjectExists } from "@/app/api/server_file_storage_utils";
 import { prisma } from "@/app/lib/prisma";
 import {
   activityDataToJson,
@@ -56,6 +57,18 @@ export async function POST(request: Request) {
       data.activity_updated_at = new Date();
     }
     if (body.photo_id !== undefined) {
+      if (body.photo_id) {
+        const exists = await mainBucketUserObjectExists({
+          userId: authResult.user_id,
+          imageId: body.photo_id,
+        });
+        if (!exists) {
+          return NextResponse.json(
+            { error: { code: "invalid_photo", message: "Photo upload was not found." } },
+            { status: 400 },
+          );
+        }
+      }
       data.photo_id = body.photo_id;
       data.activity_updated_at = new Date();
     }

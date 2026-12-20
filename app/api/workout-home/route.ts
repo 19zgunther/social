@@ -7,6 +7,7 @@ import {
   buildGroupSummariesForUser,
   buildWorkoutActivityDays,
   buildWorkoutStats,
+  listCustomWorkoutExercises,
   listWorkoutsPage,
   loadUserWorkoutProfile,
   loadUsersByIds,
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
       : [];
 
     const defaultExercise = WORKOUT_EXERCISES[0]?.id ?? "squats";
-    const [stats, activityDays, dailyOverview, workoutProfile, myPage, groupBundle] =
+    const [stats, activityDays, dailyOverview, workoutProfile, customExercises, myPage, groupBundle] =
       await Promise.all([
         buildWorkoutStats({
           userId: authResult.user_id,
@@ -49,6 +50,7 @@ export async function POST(request: Request) {
         buildWorkoutActivityDays(authResult.user_id),
         loadLatestDailyOverview(authResult.user_id),
         loadUserWorkoutProfile(authResult.user_id),
+        listCustomWorkoutExercises(),
         listWorkoutsPage({ userIds: [authResult.user_id] }),
         buildGroupSummariesForUser(authResult.user_id),
       ]);
@@ -60,6 +62,7 @@ export async function POST(request: Request) {
       activity_days: activityDays,
       daily_overview: dailyOverview,
       workout_profile: workoutProfile,
+      custom_exercises: customExercises,
       my_workouts: {
         items: myCards,
         next_cursor: myPage.nextCursor,
