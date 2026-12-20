@@ -42,6 +42,7 @@ import {
   MessageCirclePlus,
   MessageSquare,
   MoreHorizontal,
+  Music2,
   Palette,
   Pencil,
   PhoneOff,
@@ -64,6 +65,8 @@ import {
   Undo2,
   Users,
   Video,
+  Volume2,
+  VolumeX,
   X,
   ZoomIn,
   ZoomOut,
@@ -142,6 +145,12 @@ export const StorageIcon = HardDrive;
 export const LogOutIcon = LogOut;
 /** Appearance / theme */
 export const ThemeIcon = Palette;
+/** Sheet music / notation */
+export const MusicIcon = Music2;
+/** Audible metronome / volume on */
+export const VolumeOnIcon = Volume2;
+/** Silent metronome / muted */
+export const VolumeOffIcon = VolumeX;
 /** Personal bots */
 export const BotIcon = Bot;
 /** RSS feeds / syndication */

@@ -225,25 +225,35 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
     }
   };
 
-  const onEndWorkout = async () => {
+  const onEndWorkout = async (options?: { discard?: boolean }) => {
     if (!activeWorkout || isMutating) {
       return;
     }
+    const endingWorkoutId = activeWorkout.id;
     setIsMutating(true);
     setStatusMessage("");
     try {
       const response = await postWithAuth("/api/workout-end", {
-        workout_id: activeWorkout.id,
+        workout_id: endingWorkoutId,
+        discard: options?.discard === true,
       });
       if (!response.ok) {
         setStatusMessage(await readErrorMessage(response));
         return;
       }
-      const payload = (await response.json()) as { workout: WorkoutCard };
+      const payload = (await response.json()) as {
+        workout: WorkoutCard | null;
+        discarded?: boolean;
+      };
       setActiveWorkout(null);
-      setMyWorkouts((previous) =>
-        previous.map((row) => (row.id === payload.workout.id ? payload.workout : row)),
-      );
+      const endedWorkout = payload.workout;
+      if (payload.discarded || !endedWorkout) {
+        setMyWorkouts((previous) => previous.filter((row) => row.id !== endingWorkoutId));
+      } else {
+        setMyWorkouts((previous) =>
+          previous.map((row) => (row.id === endedWorkout.id ? endedWorkout : row)),
+        );
+      }
       void refreshStats(chartExerciseId, chartRange);
       void loadHome();
     } finally {
@@ -328,6 +338,7 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
             customExercises={customExercises}
             isEnding={isMutating}
             onEnd={() => void onEndWorkout()}
+            onCancel={() => void onEndWorkout({ discard: true })}
             onUpdated={onActiveWorkoutUpdated}
             onCustomExerciseSaved={(exercise) => {
               setCustomExercises((previous) =>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronDownIcon, DeleteIcon } from "@/app/components/Icons";
+import { ChevronDownIcon, CloseIcon, DeleteIcon } from "@/app/components/Icons";
 import DestructiveConfirmAnimatedModal from "@/app/components/utils/DestructiveConfirmAnimatedModal";
 import AnimatedModal, { useAnimatedModal } from "@/app/components/utils/AnimatedModal";
 import DragNumberPicker from "@/app/components/workouts/DragNumberPicker";
@@ -50,6 +50,7 @@ type ActiveWorkoutEditorProps = {
   customExercises: WorkoutCustomExercise[];
   isEnding: boolean;
   onEnd: () => void;
+  onCancel: () => void;
   onUpdated: (workout: WorkoutCard) => void;
   onCustomExerciseSaved: (exercise: WorkoutCustomExercise) => void;
 };
@@ -117,6 +118,7 @@ export default function ActiveWorkoutEditor({
   customExercises,
   isEnding,
   onEnd,
+  onCancel,
   onUpdated,
   onCustomExerciseSaved,
 }: ActiveWorkoutEditorProps) {
@@ -139,6 +141,7 @@ export default function ActiveWorkoutEditor({
   const removeSetModal = useAnimatedModal();
   const customModal = useAnimatedModal();
   const saveCustomModal = useAnimatedModal();
+  const cancelWorkoutModal = useAnimatedModal();
 
   useEffect(() => {
     workoutIdRef.current = workout.id;
@@ -353,6 +356,24 @@ export default function ActiveWorkoutEditor({
     schedulePersist(next);
   };
 
+  const onRequestCancel = () => {
+    if (isEnding) {
+      return;
+    }
+    const hasSets = Object.values(activity).some((entry) => entry.sets.length > 0);
+    if (!hasSets) {
+      onCancel();
+      return;
+    }
+    cancelWorkoutModal.open();
+  };
+
+  const onConfirmCancel = () => {
+    cancelWorkoutModal.close({
+      onClosed: () => onCancel(),
+    });
+  };
+
   const exerciseIds = Object.keys(activity);
   const availableCatalog = WORKOUT_EXERCISES.filter((exercise) => !activity[exercise.id]);
   const availableCustom = customExercises.filter((exercise) => !activity[exercise.id]);
@@ -364,7 +385,18 @@ export default function ActiveWorkoutEditor({
 
   return (
     <section className="flex min-h-[33dvh] flex-col gap-3 rounded-2xl border border-border bg-surface p-3">
-      <h2 className="text-sm font-semibold text-foreground">Edit workout</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-foreground">Edit workout</h2>
+        <button
+          type="button"
+          className="rounded-lg p-1 text-muted transition hover:bg-bg hover:text-foreground"
+          aria-label="Cancel workout"
+          disabled={isEnding}
+          onClick={onRequestCancel}
+        >
+          <CloseIcon className="h-4 w-4" />
+        </button>
+      </div>
 
       <div className="relative">
         <select
@@ -583,6 +615,18 @@ export default function ActiveWorkoutEditor({
         cancelLabel="No"
         confirmLabel="Yes"
         confirmingLabel="Yes"
+      />
+
+      <DestructiveConfirmAnimatedModal
+        isPresented={cancelWorkoutModal.isPresented}
+        isClosing={cancelWorkoutModal.isClosing}
+        onClose={() => cancelWorkoutModal.close()}
+        onConfirm={onConfirmCancel}
+        title="Cancel workout?"
+        message="This discards the workout and all logged sets."
+        cancelLabel="Keep editing"
+        confirmLabel="Cancel workout"
+        confirmingLabel="Cancelling…"
       />
     </section>
   );

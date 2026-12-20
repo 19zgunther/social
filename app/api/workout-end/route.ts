@@ -7,6 +7,7 @@ import {
   loadUsersByIds,
   parseWorkoutActivityData,
   serializeWorkoutCards,
+  workoutHasLoggedSets,
   WORKOUT_CARD_SELECT,
 } from "@/app/lib/workouts/workoutHelpers";
 import { notifyGroupsWorkoutEnded } from "@/app/lib/workouts/workoutNotify";
@@ -49,6 +50,14 @@ export async function POST(request: Request) {
       return NextResponse.json(payload, { status: 200 });
     }
 
+    const activity = parseWorkoutActivityData(existing.activity_data);
+    const shouldDiscard = body.discard === true || !workoutHasLoggedSets(activity);
+    if (shouldDiscard) {
+      await prisma.workouts.delete({ where: { id: existing.id } });
+      const payload: WorkoutEndResponse = { workout: null, discarded: true };
+      return NextResponse.json(payload, { status: 200 });
+    }
+
     let startedAt = existing.started_at;
     if (body.started_at) {
       const parsed = new Date(body.started_at);
@@ -67,7 +76,6 @@ export async function POST(request: Request) {
       endedAt = startedAt;
     }
 
-    const activity = parseWorkoutActivityData(existing.activity_data);
     const title = await generateWorkoutTitle({
       username: authResult.username,
       actorUserId: authResult.user_id,

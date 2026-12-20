@@ -159,6 +159,10 @@ export function activityDataToJson(activity: WorkoutActivityData): Prisma.InputJ
   return activityDataToStorage(activity) as unknown as Prisma.InputJsonValue;
 }
 
+export function workoutHasLoggedSets(activity: WorkoutActivityData): boolean {
+  return Object.values(activity).some((entry) => entry.sets.length > 0);
+}
+
 export function summarizeWorkoutTotals(activity: WorkoutActivityData): {
   totalLiftedLbs: number;
   totalDistanceMiles: number;
@@ -238,16 +242,17 @@ export async function autoEndStaleWorkoutsForUser(userId: string, now = new Date
       started_at: true,
       activity_updated_at: true,
       ended_at: true,
+      activity_data: true,
     },
   });
-  const staleIds = openWorkouts
-    .filter((workout) => isWorkoutStaleOpen(workout, now))
-    .map((workout) => workout.id);
-  if (staleIds.length === 0) {
+  const stale = openWorkouts.filter((workout) => isWorkoutStaleOpen(workout, now));
+  if (stale.length === 0) {
     return;
   }
-  for (const workout of openWorkouts) {
-    if (!staleIds.includes(workout.id)) {
+  for (const workout of stale) {
+    const activity = parseWorkoutActivityData(workout.activity_data);
+    if (!workoutHasLoggedSets(activity)) {
+      await prisma.workouts.delete({ where: { id: workout.id } });
       continue;
     }
     await prisma.workouts.update({
