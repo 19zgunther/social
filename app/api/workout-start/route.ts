@@ -7,7 +7,7 @@ import {
   serializeWorkoutCards,
   WORKOUT_CARD_SELECT,
 } from "@/app/lib/workouts/workoutHelpers";
-import { notifyGroupsWorkoutStarted } from "@/app/lib/workouts/workoutNotify";
+// import { notifyGroupsWorkoutStarted } from "@/app/lib/workouts/workoutNotify";
 import type { WorkoutStartResponse } from "@/app/types/interfaces";
 
 export async function POST(request: Request) {
@@ -52,12 +52,13 @@ export async function POST(request: Request) {
     const usersById = await loadUsersByIds([authResult.user_id]);
     const [workout] = await serializeWorkoutCards([created], usersById);
 
-    void notifyGroupsWorkoutStarted({
-      actorUserId: authResult.user_id,
-      username: authResult.username,
-    }).catch((error) => {
-      console.error("workout_start_notify_failed", error);
-    });
+    // Temporarily disabled: only send workout notifications at end for now.
+    // void notifyGroupsWorkoutStarted({
+    //   actorUserId: authResult.user_id,
+    //   username: authResult.username,
+    // }).catch((error) => {
+    //   console.error("workout_start_notify_failed", error);
+    // });
 
     const payload: WorkoutStartResponse = { workout };
     return NextResponse.json(payload, { status: 200 });

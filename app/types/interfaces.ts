@@ -1252,10 +1252,13 @@ export type WorkoutEndRequest = {
   workout_id?: string;
   started_at?: string;
   ended_at?: string;
+  /** When true, delete the workout without saving or notifying. */
+  discard?: boolean;
 };
 
 export type WorkoutEndResponse = {
-  workout: WorkoutCard;
+  workout: WorkoutCard | null;
+  discarded?: boolean;
 };
 
 export type WorkoutUpdateRequest = {
