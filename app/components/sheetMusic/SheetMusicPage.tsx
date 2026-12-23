@@ -9,8 +9,14 @@ import SheetMusicCanvas from "./SheetMusicCanvas";
 import SheetMusicControls from "./sheetMusicControls";
 import VisualMetronome from "./VisualMetronome";
 import SpectrogramView from "./SpectrogramView";
-import { createPitchDetector, type PitchDetectorHandle } from "./pitchDetector";
+import RecordScaleModal from "./RecordScaleModal";
+import { createSheetMusicAudio, type SheetMusicAudioHandle } from "./sheetMusicAudio";
+import {
+  createPitchTracker,
+  type PitchTrackerHandle,
+} from "./pitchDetector";
 import { playScoreEvents, type ScorePlaybackHandle } from "./scorePlayback";
+import { useAnimatedModal } from "@/app/components/utils/AnimatedModal";
 import {
   getKeyInfo,
   largestDurationFitting,
@@ -41,14 +47,8 @@ const DEFAULT_SETTINGS: ScoreSettings = {
 };
 
 const FLASH_MS = 140;
-/** Detector already does envelope note-off; keep a short page-side grace. */
-const NOTE_RELEASE_MS = 120;
-/** Only insert a rest after a clearer gap (avoids chopping phrases). */
-const SILENCE_BEFORE_REST_MS = 300;
-/** Neighbor pitch while held (not octave — octaves handled separately). */
-function isNeighborPitch(a: number, b: number): boolean {
-  return Math.abs(a - b) <= 1;
-}
+/** Insert a rest only after a clear gap between plucked notes. */
+const SILENCE_BEFORE_REST_MS = 280;
 
 function playMetronomeClick(
   audioCtx: AudioContext,
@@ -86,8 +86,19 @@ export default function SheetMusicPage({
   const [liveMidiLabel, setLiveMidiLabel] = useState("");
   const [audibleMetronome, setAudibleMetronome] = useState(false);
   const [playingBack, setPlayingBack] = useState(false);
+  const [audioReady, setAudioReady] = useState(false);
+  const [needMicTap, setNeedMicTap] = useState(false);
+  const scaleModal = useAnimatedModal();
 
-  const detectorRef = useRef<PitchDetectorHandle | null>(null);
+  const audioRef = useRef<SheetMusicAudioHandle | null>(null);
+  const trackerRef = useRef<PitchTrackerHandle | null>(null);
+  if (audioRef.current === null) {
+    audioRef.current = createSheetMusicAudio();
+  }
+  if (trackerRef.current === null) {
+    trackerRef.current = createPitchTracker(audioRef.current);
+  }
+
   const clickCtxRef = useRef<AudioContext | null>(null);
   const playbackRef = useRef<ScorePlaybackHandle | null>(null);
   const settingsRef = useRef(settings);
@@ -96,9 +107,7 @@ export default function SheetMusicPage({
   const audibleRef = useRef(false);
   const measurePosRef = useRef(0);
   const activeNoteRef = useRef<{ midi: number; startedAt: number } | null>(null);
-  const silenceStartedRef = useRef<number | null>(null);
-  const pendingReleaseRef = useRef<number | null>(null);
-  const pendingPitchRef = useRef<{ midi: number; since: number } | null>(null);
+  const lastNoteOffAtRef = useRef<number | null>(null);
   const clockRafRef = useRef(0);
   const metroStartRef = useRef(0);
   const lastPulseRef = useRef(-1);
@@ -167,95 +176,40 @@ export default function SheetMusicPage({
     appendEvents(rests);
   });
 
-  const processPitch = useEffectEvent((now: number) => {
-    const detector = detectorRef.current;
-    if (!detector || !writingEnabledRef.current) return;
+  const processNoteEvents = useEffectEvent(() => {
+    const tracker = trackerRef.current;
+    if (!tracker || !writingEnabledRef.current) return;
 
-    const midi = detector.getStableMidi();
-    const sample = detector.getRawSample();
-
-    if (midi !== null) {
-      setLiveMidiLabel(`MIDI ${midi}`);
-      pendingReleaseRef.current = null;
-      silenceStartedRef.current = null;
-
-      const active = activeNoteRef.current;
-      if (!active) {
-        // Confirm new pitch before starting (pluck attack is noisy)
-        const pending = pendingPitchRef.current;
-        if (!pending || pending.midi !== midi) {
-          pendingPitchRef.current = { midi, since: now };
-          return;
-        }
-        if (now - pending.since < 20) {
-          return;
-        }
+    const noteEvents = tracker.pullEvents();
+    for (const ev of noteEvents) {
+      if (ev.kind === "on") {
         if (
-          silenceStartedRef.current !== null &&
-          pending.since - silenceStartedRef.current >= SILENCE_BEFORE_REST_MS
+          lastNoteOffAtRef.current !== null &&
+          ev.at - lastNoteOffAtRef.current >= SILENCE_BEFORE_REST_MS
         ) {
-          appendSilenceRests(pending.since - silenceStartedRef.current);
+          appendSilenceRests(ev.at - lastNoteOffAtRef.current);
         }
-        silenceStartedRef.current = null;
-        pendingPitchRef.current = null;
-        activeNoteRef.current = { midi, startedAt: pending.since };
-        return;
+        lastNoteOffAtRef.current = null;
+        if (activeNoteRef.current) {
+          finalizeActiveNote(ev.at);
+        }
+        activeNoteRef.current = { midi: ev.midi, startedAt: ev.at };
+        setLiveMidiLabel(`MIDI ${ev.midi}`);
+      } else if (ev.kind === "retune") {
+        if (activeNoteRef.current) {
+          activeNoteRef.current = {
+            midi: ev.midi,
+            startedAt: activeNoteRef.current.startedAt,
+          };
+          setLiveMidiLabel(`MIDI ${ev.midi}`);
+        }
+      } else if (ev.kind === "off") {
+        if (activeNoteRef.current) {
+          finalizeActiveNote(ev.at);
+        }
+        lastNoteOffAtRef.current = ev.at;
+        setLiveMidiLabel("Listening");
       }
-
-      // Hold through small pitch flicker while the string rings
-      if (isNeighborPitch(active.midi, midi)) {
-        pendingPitchRef.current = null;
-        return;
-      }
-      // Octave-down reading while held — ignore
-      if (midi === active.midi - 12) {
-        pendingPitchRef.current = null;
-        return;
-      }
-      // Octave-up vs locked note — we started too low; rewrite pitch in place
-      if (midi === active.midi + 12) {
-        activeNoteRef.current = { midi, startedAt: active.startedAt };
-        pendingPitchRef.current = null;
-        return;
-      }
-
-      // Real pitch change: require a longer confirm so overtones don't split notes
-      const pending = pendingPitchRef.current;
-      if (!pending || pending.midi !== midi) {
-        pendingPitchRef.current = { midi, since: now };
-        return;
-      }
-      if (now - pending.since < 60) {
-        return;
-      }
-      if (isNeighborPitch(active.midi, pending.midi) || pending.midi === active.midi - 12) {
-        pendingPitchRef.current = null;
-        return;
-      }
-      pendingPitchRef.current = null;
-      finalizeActiveNote(now);
-      activeNoteRef.current = { midi, startedAt: now };
-      return;
-    }
-
-    setLiveMidiLabel(sample ? "…" : "Listening");
-    pendingPitchRef.current = null;
-
-    if (activeNoteRef.current) {
-      if (pendingReleaseRef.current === null) {
-        pendingReleaseRef.current = now;
-        return;
-      }
-      if (now - pendingReleaseRef.current < NOTE_RELEASE_MS) {
-        return;
-      }
-      // End at first silence — duration includes the ring up to release start
-      finalizeActiveNote(pendingReleaseRef.current);
-      pendingReleaseRef.current = null;
-    }
-
-    if (silenceStartedRef.current === null) {
-      silenceStartedRef.current = now;
     }
   });
 
@@ -302,18 +256,17 @@ export default function SheetMusicPage({
     // After one full measure of count-in, start writing
     if (phase === "count_in" && absolutePulse >= countInPulses) {
       writingEnabledRef.current = true;
-      // Don't start a silence timer yet — avoid a leading rest before the first note
-      silenceStartedRef.current = null;
+      lastNoteOffAtRef.current = null;
       activeNoteRef.current = null;
-      pendingReleaseRef.current = null;
-      pendingPitchRef.current = null;
+      trackerRef.current?.setEnabled(true);
+      trackerRef.current?.pullEvents();
       sessionPhaseRef.current = "recording";
       setSessionPhase("recording");
       setLiveMidiLabel("Listening");
     }
 
     if (sessionPhaseRef.current === "recording") {
-      processPitch(performance.now());
+      processNoteEvents();
     }
 
     clockRafRef.current = requestAnimationFrame(tickClock);
@@ -325,9 +278,8 @@ export default function SheetMusicPage({
     setMetroStartMs(startMs);
     writingEnabledRef.current = false;
     activeNoteRef.current = null;
-    silenceStartedRef.current = null;
-    pendingReleaseRef.current = null;
-    pendingPitchRef.current = null;
+    lastNoteOffAtRef.current = null;
+    trackerRef.current?.setEnabled(false);
 
     sessionPhaseRef.current = phase;
     setSessionPhase(phase);
@@ -377,13 +329,33 @@ export default function SheetMusicPage({
     setSessionPhase("idle");
 
     finalizeActiveNote(performance.now());
-    detectorRef.current?.stop();
-    detectorRef.current = null;
+    trackerRef.current?.setEnabled(false);
+    trackerRef.current?.pullEvents();
     activeNoteRef.current = null;
-    silenceStartedRef.current = null;
-    pendingReleaseRef.current = null;
-    pendingPitchRef.current = null;
+    lastNoteOffAtRef.current = null;
     setLiveMidiLabel("");
+  });
+
+  const ensureMicAudio = useEffectEvent(async () => {
+    const audio = audioRef.current;
+    if (!audio) return false;
+    if (audio.isRunning()) {
+      setAudioReady(true);
+      setNeedMicTap(false);
+      return true;
+    }
+    try {
+      await audio.start();
+      setAudioReady(true);
+      setNeedMicTap(false);
+      setErrorMessage("");
+      return true;
+    } catch {
+      setAudioReady(false);
+      setNeedMicTap(true);
+      setErrorMessage("Microphone permission is required.");
+      return false;
+    }
   });
 
   const ensureClickContext = async () => {
@@ -421,25 +393,16 @@ export default function SheetMusicPage({
 
   const onRecord = async () => {
     setErrorMessage("");
-    try {
-      stopPlayback();
-      const detector = createPitchDetector();
-      detectorRef.current = detector;
-      await detector.start();
-      if (audibleRef.current) {
-        await ensureClickContext();
-      }
-
-      setLiveMidiLabel("Count-in…");
-      startMetroClock("count_in");
-    } catch {
-      setErrorMessage("Microphone permission is required to record.");
-      detectorRef.current?.stop();
-      detectorRef.current = null;
-      stopMetroClock();
-      sessionPhaseRef.current = "idle";
-      setSessionPhase("idle");
+    stopPlayback();
+    const ok = await ensureMicAudio();
+    if (!ok) return;
+    if (audibleRef.current) {
+      await ensureClickContext();
     }
+    trackerRef.current?.setEnabled(false);
+    trackerRef.current?.pullEvents();
+    setLiveMidiLabel("Count-in…");
+    startMetroClock("count_in");
   };
 
   const onStop = () => {
@@ -513,14 +476,19 @@ export default function SheetMusicPage({
   };
 
   useEffect(() => {
+    void ensureMicAudio();
     return () => {
       stopSession();
+      trackerRef.current?.dispose();
+      trackerRef.current = null;
+      audioRef.current?.stop();
+      audioRef.current = null;
       if (clickCtxRef.current) {
         void clickCtxRef.current.close();
         clickCtxRef.current = null;
       }
     };
-    // Unmount-only cleanup; stopSession is a stable effect event.
+    // Unmount-only cleanup; stopSession/ensureMicAudio are stable effect events.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -578,7 +546,19 @@ export default function SheetMusicPage({
                 countingIn={sessionPhase === "count_in"}
               />
             </div>
-            <SpectrogramView height={220} />
+            {audioRef.current ? (
+              <SpectrogramView
+                audio={audioRef.current}
+                getDebug={() =>
+                  trackerRef.current?.getDebug() ?? {
+                    midi: null,
+                    frequency: null,
+                    onsetTimes: [],
+                  }
+                }
+                height={220}
+              />
+            ) : null}
             <Button
               type="button"
               variant={audibleMetronome ? "soft" : "secondary"}
@@ -596,12 +576,26 @@ export default function SheetMusicPage({
               {audibleMetronome ? "Audible" : "Silent"}
             </Button>
           </div>
+          {needMicTap ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                void ensureMicAudio();
+              }}
+            >
+              Enable microphone
+            </Button>
+          ) : null}
           {liveMidiLabel ? (
             <p className="text-xs text-muted">{liveMidiLabel}</p>
+          ) : audioReady ? (
+            <p className="text-xs text-muted">Mic ready</p>
           ) : null}
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {recording ? (
             <Button type="button" variant="danger" className="min-h-11 flex-1" onClick={onStop}>
               Stop
@@ -635,6 +629,17 @@ export default function SheetMusicPage({
           >
             Clear
           </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            className="min-h-11 flex-1"
+            disabled={recording || playingBack}
+            onClick={() => {
+              scaleModal.open();
+            }}
+          >
+            Record scales
+          </Button>
         </div>
 
         {errorMessage ? (
@@ -645,6 +650,17 @@ export default function SheetMusicPage({
 
         <SheetMusicCanvas events={events} settings={settings} />
       </div>
+
+      {audioRef.current && trackerRef.current ? (
+        <RecordScaleModal
+          isPresented={scaleModal.isPresented}
+          isClosing={scaleModal.isClosing}
+          onClose={scaleModal.close}
+          audio={audioRef.current}
+          tracker={trackerRef.current}
+          ensureMic={ensureMicAudio}
+        />
+      ) : null}
     </div>
   );
 }

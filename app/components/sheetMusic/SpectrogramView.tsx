@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import {
-  SHEET_FFT_SIZE,
-  computeMagnitudeSpectrum,
-} from "./sheetMusicFft";
+import type { SheetMusicAudioHandle } from "./sheetMusicAudio";
+import type { PitchDebugOverlay } from "./pitchDetector";
 
 type SpectrogramViewProps = {
-  /** CSS height — match metronome (~220) */
+  audio: SheetMusicAudioHandle;
+  getDebug?: () => PitchDebugOverlay;
   height?: number;
   className?: string;
 };
@@ -15,7 +14,6 @@ type SpectrogramViewProps = {
 const SPEC_MIN_HZ = 70;
 const SPEC_MAX_HZ = 2000;
 
-/** Higher = more columns/sec (faster scroll). */
 const SPEED_OPTIONS: { id: string; label: string; intervalMs: number }[] = [
   { id: "slow", label: "Slow", intervalMs: 90 },
   { id: "med", label: "Med", intervalMs: 45 },
@@ -41,20 +39,30 @@ function heatRgb(t: number): [number, number, number] {
   return [Math.round(230 + 25 * u), Math.round(230 - 40 * u), Math.round(60 - 40 * u)];
 }
 
+function hzToY(hz: number, cssH: number): number {
+  const logMin = Math.log(SPEC_MIN_HZ);
+  const logMax = Math.log(SPEC_MAX_HZ);
+  const clamped = Math.max(SPEC_MIN_HZ, Math.min(SPEC_MAX_HZ, hz));
+  const t = (Math.log(clamped) - logMin) / (logMax - logMin);
+  return (1 - t) * (cssH - 1);
+}
+
 export default function SpectrogramView({
+  audio,
+  getDebug,
   height = 220,
   className = "",
 }: SpectrogramViewProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [status, setStatus] = useState<"starting" | "live" | "need_tap" | "error">(
-    "starting",
-  );
+  const heatRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const [speedId, setSpeedId] = useState("med");
-  const startRef = useRef<(() => Promise<void>) | null>(null);
+  const [midiLabel, setMidiLabel] = useState("");
   const intervalMsRef = useRef(
     SPEED_OPTIONS.find((o) => o.id === "med")?.intervalMs ?? 45,
   );
+  const getDebugRef = useRef(getDebug);
+  getDebugRef.current = getDebug;
 
   const onSpeedChange = (event: ChangeEvent<HTMLSelectElement>) => {
     const next = event.target.value;
@@ -67,63 +75,39 @@ export default function SpectrogramView({
 
   useEffect(() => {
     const wrap = wrapRef.current;
-    const canvas = canvasRef.current;
-    if (!wrap || !canvas) return;
+    const heat = heatRef.current;
+    const overlay = overlayRef.current;
+    if (!wrap || !heat || !overlay) return;
 
-    let cancelled = false;
-    let rafId = 0;
-    let audioContext: AudioContext | null = null;
-    let mediaStream: MediaStream | null = null;
-    let analyser: AnalyserNode | null = null;
-    let source: MediaStreamAudioSourceNode | null = null;
-    let highpass: BiquadFilterNode | null = null;
     let lastColMs = 0;
-    let sampleRate = 44100;
     let cssW = 0;
     let dpr = 1;
 
-    const timeBuf = new Float32Array(SHEET_FFT_SIZE);
-    const byteBuf = new Uint8Array(SHEET_FFT_SIZE);
-    const windowed = new Float32Array(SHEET_FFT_SIZE);
-    const re = new Float32Array(SHEET_FFT_SIZE);
-    const im = new Float32Array(SHEET_FFT_SIZE);
-    const mag = new Float32Array(SHEET_FFT_SIZE / 2);
-
-    const fillTime = () => {
-      if (!analyser) return;
-      if (typeof analyser.getFloatTimeDomainData === "function") {
-        analyser.getFloatTimeDomainData(timeBuf);
-        return;
-      }
-      analyser.getByteTimeDomainData(byteBuf);
-      for (let i = 0; i < byteBuf.length; i++) {
-        timeBuf[i] = (byteBuf[i] - 128) / 128;
-      }
-    };
-
-    const resizeCanvas = () => {
+    const resizeCanvases = () => {
       dpr = Math.max(1, window.devicePixelRatio || 1);
       cssW = Math.max(40, wrap.clientWidth);
-      canvas.width = Math.floor(cssW * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${cssW}px`;
-      canvas.style.height = `${height}px`;
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.fillStyle = "#0a0a12";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      for (const canvas of [heat, overlay]) {
+        canvas.width = Math.floor(cssW * dpr);
+        canvas.height = Math.floor(height * dpr);
+        canvas.style.width = `${cssW}px`;
+        canvas.style.height = `${height}px`;
+      }
+      const hctx = heat.getContext("2d");
+      if (hctx) {
+        hctx.setTransform(1, 0, 0, 1, 0, 0);
+        hctx.fillStyle = "#0a0a12";
+        hctx.fillRect(0, 0, heat.width, heat.height);
       }
     };
 
-    const appendColumn = () => {
-      const ctx = canvas.getContext("2d");
+    const appendHeatColumn = () => {
+      if (!audio.isRunning()) return;
+      const ctx = heat.getContext("2d");
       if (!ctx || cssW < 2) return;
 
-      fillTime();
-      computeMagnitudeSpectrum(timeBuf, windowed, re, im, mag);
-
-      const binHz = sampleRate / SHEET_FFT_SIZE;
+      const mag = audio.getMag();
+      const sampleRate = audio.getSampleRate();
+      const binHz = sampleRate / (mag.length * 2);
       const minBin = Math.max(1, Math.floor(SPEC_MIN_HZ / binHz));
       const maxBin = Math.min(mag.length - 1, Math.ceil(SPEC_MAX_HZ / binHz));
 
@@ -132,19 +116,17 @@ export default function SpectrogramView({
         if (mag[k] > peak) peak = mag[k];
       }
 
-      const bmpW = canvas.width;
-      const bmpH = canvas.height;
+      const bmpW = heat.width;
+      const bmpH = heat.height;
+      const colW = Math.max(1, Math.round(dpr));
 
-      // Scroll bitmap left by 1 device pixel
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(canvas, dpr, 0, bmpW - dpr, bmpH, 0, 0, bmpW - dpr, bmpH);
+      ctx.drawImage(heat, colW, 0, bmpW - colW, bmpH, 0, 0, bmpW - colW, bmpH);
 
-      // Paint new column(s) on the right (dpr wide for sharp scroll)
+      const img = ctx.createImageData(colW, bmpH);
+      const data = img.data;
       const logMin = Math.log(SPEC_MIN_HZ);
       const logMax = Math.log(SPEC_MAX_HZ);
-      const img = ctx.createImageData(Math.max(1, Math.round(dpr)), bmpH);
-      const data = img.data;
-      const colW = img.width;
 
       for (let y = 0; y < bmpH; y++) {
         const t = 1 - y / Math.max(1, bmpH - 1);
@@ -168,94 +150,65 @@ export default function SpectrogramView({
       ctx.putImageData(img, bmpW - colW, 0);
     };
 
-    const frame = (now: number) => {
-      if (cancelled) return;
+    const drawOverlay = (now: number) => {
+      const ctx = overlay.getContext("2d");
+      if (!ctx) return;
+      const bmpW = overlay.width;
+      const bmpH = overlay.height;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, bmpW, bmpH);
+
+      const debug = getDebugRef.current?.();
+      if (!debug) {
+        setMidiLabel((prev) => (prev === "" ? prev : ""));
+        return;
+      }
+
+      // Onset markers: x from age / scroll speed (1 CSS px per column interval)
+      const pxPerMs = dpr / Math.max(1, intervalMsRef.current);
+      ctx.strokeStyle = "rgba(80, 255, 120, 0.9)";
+      ctx.lineWidth = Math.max(1.5, dpr);
+      for (const at of debug.onsetTimes) {
+        const age = now - at;
+        const x = bmpW - age * pxPerMs;
+        if (x < 0 || x > bmpW) continue;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, bmpH);
+        ctx.stroke();
+      }
+
+      if (debug.frequency !== null && debug.frequency > 0) {
+        const y = hzToY(debug.frequency, height) * dpr;
+        ctx.strokeStyle = "rgba(255, 70, 70, 0.95)";
+        ctx.lineWidth = Math.max(2, dpr * 1.25);
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(bmpW, y);
+        ctx.stroke();
+      }
+
+      const nextLabel = debug.midi !== null ? `MIDI ${debug.midi}` : "";
+      setMidiLabel((prev) => (prev === nextLabel ? prev : nextLabel));
+    };
+
+    resizeCanvases();
+
+    const unsub = audio.onFrame((now) => {
       if (Math.max(40, wrap.clientWidth) !== cssW) {
-        resizeCanvas();
+        resizeCanvases();
       }
-      if (analyser && now - lastColMs >= intervalMsRef.current) {
+      if (now - lastColMs >= intervalMsRef.current) {
         lastColMs = now;
-        appendColumn();
+        appendHeatColumn();
       }
-      rafId = requestAnimationFrame(frame);
-    };
-
-    const teardownAudio = () => {
-      try {
-        source?.disconnect();
-        highpass?.disconnect();
-      } catch {
-        // ignore
-      }
-      source = null;
-      highpass = null;
-      analyser = null;
-      if (audioContext) {
-        void audioContext.close();
-        audioContext = null;
-      }
-      if (mediaStream) {
-        for (const track of mediaStream.getTracks()) {
-          track.stop();
-        }
-        mediaStream = null;
-      }
-    };
-
-    const startAudio = async () => {
-      teardownAudio();
-      try {
-        mediaStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: false,
-            noiseSuppression: false,
-            autoGainControl: false,
-          },
-        });
-        if (cancelled) {
-          teardownAudio();
-          return;
-        }
-        audioContext = new AudioContext();
-        await audioContext.resume();
-        sampleRate = audioContext.sampleRate;
-
-        highpass = audioContext.createBiquadFilter();
-        highpass.type = "highpass";
-        highpass.frequency.value = 60;
-        highpass.Q.value = 0.707;
-
-        analyser = audioContext.createAnalyser();
-        analyser.fftSize = SHEET_FFT_SIZE;
-        analyser.smoothingTimeConstant = 0;
-
-        source = audioContext.createMediaStreamSource(mediaStream);
-        source.connect(highpass);
-        highpass.connect(analyser);
-
-        resizeCanvas();
-        setStatus("live");
-      } catch {
-        if (!cancelled) setStatus("need_tap");
-      }
-    };
-
-    startRef.current = startAudio;
-    resizeCanvas();
-    void startAudio();
-    rafId = requestAnimationFrame(frame);
+      drawOverlay(now);
+    });
 
     return () => {
-      cancelled = true;
-      cancelAnimationFrame(rafId);
-      teardownAudio();
-      startRef.current = null;
+      unsub();
     };
-  }, [height]);
-
-  const onEnableClick = () => {
-    void startRef.current?.();
-  };
+  }, [audio, height]);
 
   return (
     <div
@@ -263,27 +216,15 @@ export default function SpectrogramView({
       className={`relative min-w-[100px] flex-1 overflow-hidden rounded-md border border-border bg-[#0a0a12] ${className}`}
       style={{ height }}
     >
-      <canvas ref={canvasRef} className="block h-full w-full" />
-      {status === "starting" ? (
-        <p className="pointer-events-none absolute inset-0 flex items-center justify-center px-2 text-center text-[10px] text-muted">
-          Spectrogram…
-        </p>
-      ) : null}
-      {status === "need_tap" || status === "error" ? (
-        <button
-          type="button"
-          className="absolute inset-0 flex items-center justify-center bg-black/50 px-2 text-center text-[11px] text-foreground"
-          onClick={onEnableClick}
-        >
-          Tap to enable mic
-        </button>
-      ) : null}
-      {status === "live" ? (
-        <p className="pointer-events-none absolute bottom-1 left-1 text-[9px] text-white/45">
-          freq ↑
-        </p>
-      ) : null}
-      <label className="absolute right-1 top-1 flex items-center gap-1 rounded bg-black/55 px-1.5 py-0.5 text-[10px] text-white/80">
+      <canvas ref={heatRef} className="absolute inset-0 block h-full w-full" />
+      <canvas ref={overlayRef} className="absolute inset-0 block h-full w-full" />
+      <p className="pointer-events-none absolute bottom-1 left-1 z-10 text-[9px] text-white/45">
+        freq ↑{midiLabel ? ` · ${midiLabel}` : ""}
+      </p>
+      <p className="pointer-events-none absolute bottom-1 right-1 z-10 text-[9px] text-emerald-400/80">
+        green=onset · red=pitch
+      </p>
+      <label className="absolute right-1 top-1 z-10 flex items-center gap-1 rounded bg-black/55 px-1.5 py-0.5 text-[10px] text-white/80">
         <span className="sr-only">Spectrogram speed</span>
         <select
           className="max-w-[4.5rem] bg-transparent text-[10px] text-white outline-none"
