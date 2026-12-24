@@ -7,9 +7,9 @@ import ActiveWorkoutEditor from "@/app/components/workouts/ActiveWorkoutEditor";
 import StartWorkoutButton from "@/app/components/workouts/StartWorkoutButton";
 import WorkoutActivityHeatmap from "@/app/components/workouts/WorkoutActivityHeatmap";
 import WorkoutDailyOverview from "@/app/components/workouts/WorkoutDailyOverview";
+import WorkoutDetailModal from "@/app/components/workouts/WorkoutDetailModal";
 import WorkoutFeedRow from "@/app/components/workouts/WorkoutFeedRow";
 import WorkoutMaxWeightChart from "@/app/components/workouts/WorkoutMaxWeightChart";
-import WorkoutPhotoShare from "@/app/components/workouts/WorkoutPhotoShare";
 import {
   CreateWorkoutGroupModal,
   ManageWorkoutGroupModal,
@@ -501,9 +501,6 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
                   </IconButton>
                 }
                 onOpenWorkout={(card) => {
-                  if (card.user_id !== currentUserId) {
-                    return;
-                  }
                   setPhotoWorkout(card);
                   photoModal.open();
                 }}
@@ -566,7 +563,7 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
         }}
       />
 
-      <AnimatedModal
+      <WorkoutDetailModal
         isPresented={photoModal.isPresented}
         isClosing={photoModal.isClosing}
         onClose={() => {
@@ -574,38 +571,29 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
             onClosed: () => setPhotoWorkout(null),
           });
         }}
-        ariaLabel="Workout photo"
-        title="Workout photo"
-        panelClassName="max-w-sm bg-bg shadow-xl"
-      >
-        <div className="space-y-3 px-4 pb-4 pt-1">
-          {photoWorkout ? (
-            <WorkoutPhotoShare
-              workout={photoWorkout}
-              onUpdated={(workout) => {
-                setPhotoWorkout(workout);
-                setMyWorkouts((previous) =>
-                  previous.map((row) => (row.id === workout.id ? workout : row)),
-                );
-                setGroups((rows) =>
-                  rows.map((group) => ({
-                    ...group,
-                    feed: {
-                      ...group.feed,
-                      items: group.feed.items.map((row) =>
-                        row.id === workout.id ? workout : row,
-                      ),
-                    },
-                  })),
-                );
-                if (activeWorkout?.id === workout.id) {
-                  setActiveWorkout(workout);
-                }
-              }}
-            />
-          ) : null}
-        </div>
-      </AnimatedModal>
+        workout={photoWorkout}
+        currentUserId={currentUserId}
+        onUpdated={(workout) => {
+          setPhotoWorkout(workout);
+          setMyWorkouts((previous) =>
+            previous.map((row) => (row.id === workout.id ? workout : row)),
+          );
+          setGroups((rows) =>
+            rows.map((group) => ({
+              ...group,
+              feed: {
+                ...group.feed,
+                items: group.feed.items.map((row) =>
+                  row.id === workout.id ? workout : row,
+                ),
+              },
+            })),
+          );
+          if (activeWorkout?.id === workout.id) {
+            setActiveWorkout(workout);
+          }
+        }}
+      />
 
       <AnimatedModal
         isPresented={weightModal.isPresented}

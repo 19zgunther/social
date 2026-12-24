@@ -1,4 +1,11 @@
-import type { WorkoutActivityData, WorkoutCard } from "@/app/types/interfaces";
+import type {
+  BodyweightSet,
+  EnduranceSet,
+  WorkoutActivityData,
+  WorkoutCard,
+  WorkoutExerciseKind,
+  WorkoutSet,
+} from "@/app/types/interfaces";
 
 export const postWithAuth = async (path: string, body: unknown): Promise<Response> =>
   fetch(path, {
@@ -50,6 +57,24 @@ export function workoutOverviewText(activity: WorkoutActivityData): string {
     parts.push(`${miles.toFixed(1)} mi`);
   }
   return parts.length > 0 ? parts.join(" · ") : "No exercises yet";
+}
+
+export function formatWorkoutSetLabel(
+  kind: WorkoutExerciseKind,
+  set: WorkoutSet,
+): string {
+  if (kind === "weighted" && "weight_lbs" in set) {
+    return `${set.reps} reps @ ${set.weight_lbs} lbs`;
+  }
+  if (kind === "bodyweight" && "reps" in set && !("weight_lbs" in set)) {
+    return `${(set as BodyweightSet).reps} reps`;
+  }
+  if (kind === "endurance" && "distance_miles" in set) {
+    const endurance = set as EnduranceSet;
+    const minutes = Math.round(endurance.duration_seconds / 60);
+    return `${endurance.distance_miles.toFixed(1)} mi · ${minutes} min`;
+  }
+  return "Logged set";
 }
 
 export function formatWorkoutWhen(card: WorkoutCard): string {

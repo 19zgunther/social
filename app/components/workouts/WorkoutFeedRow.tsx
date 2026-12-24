@@ -114,11 +114,7 @@ export default function WorkoutFeedRow({
               card={card}
               currentUserId={currentUserId}
               onCommentsDataChange={onCommentsDataChange}
-              onClick={
-                currentUserId && card.user_id === currentUserId
-                  ? () => onOpenWorkout(card)
-                  : undefined
-              }
+              onClick={() => onOpenWorkout(card)}
             />
           ))}
           {isLoadingMore ? (
