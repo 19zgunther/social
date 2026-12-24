@@ -5,8 +5,10 @@ import {
   summarizeWorkoutTotals,
 } from "@/app/lib/workouts/workoutHelpers";
 import { END_MESSAGE_IDEAS } from "@/app/lib/workouts/notificationLlm";
+import { workoutSessionTypeLabel } from "@/app/lib/workoutExercises";
 import {
   formatActivityForPrompt,
+  formatWorkoutSessionForPrompt,
   KEYWORDS_TO_USE,
   workoutChatCompletion,
 } from "@/app/lib/workouts/workoutLlmShared";
@@ -20,7 +22,15 @@ const DAILY_TITLE_EXAMPLES = [
   "Sunday Scaries? How about you scare your quads with some squats.",
 ];
 
-function fallbackTitle(username: string, activity: WorkoutActivityData): string {
+function fallbackTitle(
+  username: string,
+  activity: WorkoutActivityData,
+  sessionType?: string | null,
+): string {
+  const sessionLabel = workoutSessionTypeLabel(sessionType);
+  if (sessionLabel) {
+    return `${username}'s ${sessionLabel.toLowerCase()}`;
+  }
   const totals = summarizeWorkoutTotals(activity);
   if (totals.totalLiftedLbs > 0) {
     return `${username} lifted ${Math.round(totals.totalLiftedLbs)} lbs`;
@@ -51,6 +61,7 @@ export async function generateWorkoutTitle(input: {
   username: string;
   actorUserId: string;
   activity: WorkoutActivityData | unknown;
+  sessionType?: string | null;
 }): Promise<string> {
   const activity = parseWorkoutActivityData(input.activity);
   const weekAgo = new Date();
@@ -74,6 +85,7 @@ export async function generateWorkoutTitle(input: {
     `Example styles: ${END_MESSAGE_IDEAS.join(" | ")}`,
     `Optional keywords/phrases to weave in: ${KEYWORDS_TO_USE.join(", ")}`,
     `Totals: lifted=${Math.round(totals.totalLiftedLbs)} lbs, distance=${totals.totalDistanceMiles.toFixed(1)} mi`,
+    formatWorkoutSessionForPrompt({ sessionType: input.sessionType }),
     `Full workout:\n${formatActivityForPrompt(activity)}`,
     `Actor workout days last week/month: ${actorWeek}/${actorMonth}`,
     `Actor: ${daysSinceLastLabel}`,
@@ -90,7 +102,7 @@ export async function generateWorkoutTitle(input: {
     console.log("workout_title_generated", { username: input.username, title: llm, source: "llm" });
     return llm;
   }
-  const fallback = fallbackTitle(input.username, activity);
+  const fallback = fallbackTitle(input.username, activity, input.sessionType);
   console.log("workout_title_generated", {
     username: input.username,
     title: fallback,
@@ -106,6 +118,7 @@ export async function generateDailyOverviewTitle(input: {
   const prompt = [
     "Write one punchy daily workout overview title for this user.",
     "Silly, a bit mean-spirited for the joke, weekday-aware, and aimed at getting them to train today.",
+    "If their recent workouts have session types (push day, running, leg day, etc), use that split when nudging what to do today.",
     "This is a title row, not a push notification and not a paragraph.",
     `Username: ${input.username}`,
     `Local weekday: ${input.facts.weekday}`,

@@ -1085,6 +1085,23 @@ export type GameStreaksLeaderboardResponse = {
 
 export type WorkoutExerciseKind = "bodyweight" | "weighted" | "endurance";
 
+export type WorkoutSessionType =
+  | "running"
+  | "lifting"
+  | "pull_day"
+  | "push_day"
+  | "chest_day"
+  | "arms_day"
+  | "leg_day"
+  | "back_day"
+  | "shoulders"
+  | "full_body"
+  | "biking"
+  | "swimming"
+  | "cardio"
+  | "walk"
+  | "core";
+
 export type BodyweightSet = {
   reps: number;
 };
@@ -1141,6 +1158,7 @@ export type WorkoutCard = {
   started_at: string;
   ended_at: string | null;
   title: string | null;
+  session_type: WorkoutSessionType | null;
   activity_data: WorkoutActivityData;
   photo_id: string | null;
   photo_url: string | null;
@@ -1285,6 +1303,8 @@ export type WorkoutEndRequest = {
   workout_id?: string;
   started_at?: string;
   ended_at?: string;
+  title?: string | null;
+  session_type?: WorkoutSessionType | null;
   /** When true, delete the workout without saving or notifying. */
   discard?: boolean;
 };
@@ -1301,6 +1321,7 @@ export type WorkoutUpdateRequest = {
   started_at?: string;
   ended_at?: string | null;
   title?: string | null;
+  session_type?: WorkoutSessionType | null;
 };
 
 export type WorkoutUpdateResponse = {

@@ -31,6 +31,7 @@ import type {
   WorkoutGroupDetail,
   WorkoutGroupSummary,
   WorkoutHomeResponse,
+  WorkoutSessionType,
   WorkoutStatsRange,
   WorkoutStatsResponse,
   WorkoutWeightUnit,
@@ -225,7 +226,11 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
     }
   };
 
-  const onEndWorkout = async (options?: { discard?: boolean }) => {
+  const onEndWorkout = async (options?: {
+    discard?: boolean;
+    title?: string | null;
+    session_type?: WorkoutSessionType | null;
+  }) => {
     if (!activeWorkout || isMutating) {
       return;
     }
@@ -236,6 +241,8 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
       const response = await postWithAuth("/api/workout-end", {
         workout_id: endingWorkoutId,
         discard: options?.discard === true,
+        title: options?.title,
+        session_type: options?.session_type,
       });
       if (!response.ok) {
         setStatusMessage(await readErrorMessage(response));
@@ -337,7 +344,7 @@ export default function WorkoutsTab({ currentUserId, isActive }: WorkoutsTabProp
             workout={activeWorkout}
             customExercises={customExercises}
             isEnding={isMutating}
-            onEnd={() => void onEndWorkout()}
+            onEnd={(meta) => void onEndWorkout(meta)}
             onCancel={() => void onEndWorkout({ discard: true })}
             onUpdated={onActiveWorkoutUpdated}
             onCustomExerciseSaved={(exercise) => {

@@ -1,5 +1,5 @@
 import { prisma } from "@/app/lib/prisma";
-import { WORKOUT_EXERCISES } from "@/app/lib/workoutExercises";
+import { WORKOUT_EXERCISES, workoutSessionTypeLabel } from "@/app/lib/workoutExercises";
 import type { WorkoutExerciseKind } from "@/app/types/interfaces";
 import { parseWorkoutActivityData } from "@/app/lib/workouts/workoutHelpers";
 import { generateDailyOverviewSuggestions } from "@/app/lib/workouts/suggestionsLlm";
@@ -129,6 +129,8 @@ export async function buildWorkoutDailyFacts(input: {
     take: 80,
     select: {
       started_at: true,
+      title: true,
+      session_type: true,
       activity_data: true,
     },
   });
@@ -250,6 +252,41 @@ export async function buildWorkoutDailyFacts(input: {
     const name = exerciseNames.get(exerciseId) ?? exerciseId;
     return `${name}: last done ${daysBetween(now, at)} days ago`;
   });
+  const sessionLines = chronological
+    .slice(-12)
+    .reverse()
+    .flatMap((workout) => {
+      const label = workoutSessionTypeLabel(workout.session_type);
+      const title = workout.title?.trim();
+      if (!label && !title) {
+        return [];
+      }
+      const days = daysBetween(now, workout.started_at);
+      const bits = [
+        label ?? "untyped session",
+        title ? `"${title}"` : null,
+        `${days} day${days === 1 ? "" : "s"} ago`,
+      ].filter(Boolean);
+      return [bits.join(" · ")];
+    });
+  const sessionTypeCounts = new Map<string, number>();
+  for (const workout of workouts) {
+    if (workout.started_at < monthAgo) {
+      continue;
+    }
+    const label = workoutSessionTypeLabel(workout.session_type);
+    if (!label) {
+      continue;
+    }
+    sessionTypeCounts.set(label, (sessionTypeCounts.get(label) ?? 0) + 1);
+  }
+  const sessionTypeSummary =
+    sessionTypeCounts.size > 0
+      ? [...sessionTypeCounts.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .map(([label, count]) => `${label} x${count}`)
+          .join(", ")
+      : null;
 
   const promptSummary = [
     `Weekday: ${weekday}`,
@@ -260,6 +297,12 @@ export async function buildWorkoutDailyFacts(input: {
     `Workouts this month / previous month: ${monthWorkoutCount} / ${prevMonthWorkoutCount}`,
     `Distance this month / previous month: ${monthDistance.toFixed(1)} / ${prevMonthDistance.toFixed(1)} mi`,
     recentFocus ? `Recent focus: ${recentFocus}` : "Recent focus: none",
+    sessionTypeSummary
+      ? `Session types this month: ${sessionTypeSummary}`
+      : "Session types this month: none labeled",
+    sessionLines.length > 0
+      ? `Recent labeled workouts:\n${sessionLines.join("\n")}`
+      : "Recent labeled workouts: none",
     neglectedExercise
       ? `Most neglected catalog exercise: ${neglectedExercise} (${neglectedDays === 999 ? "never" : `${neglectedDays} days`})`
       : "No strongly neglected catalog exercise.",

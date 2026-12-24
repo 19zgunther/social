@@ -15,6 +15,7 @@ import {
   formatWorkoutWhen,
   workoutOverviewText,
 } from "@/app/components/workouts/workoutUiShared";
+import { workoutSessionTypeLabel } from "@/app/lib/workoutExercises";
 import type { WorkoutCard, WorkoutCommentsData } from "@/app/types/interfaces";
 
 type WorkoutCardViewProps = {
@@ -33,6 +34,7 @@ export default function WorkoutCardView({
   onCommentsDataChange,
 }: WorkoutCardViewProps) {
   const title = card.title?.trim() || (card.is_active ? "Active workout" : "Workout");
+  const sessionLabel = workoutSessionTypeLabel(card.session_type);
   const overview = workoutOverviewText(card.activity_data);
   const className = `flex shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-surface text-left ${
     compact ? "w-[14rem]" : "w-[16.5rem]"
@@ -178,6 +180,7 @@ export default function WorkoutCardView({
       <p className="break-words text-sm font-semibold leading-snug text-foreground">{title}</p>
       <p className="truncate text-xs text-muted">
         {card.username} · {formatWorkoutWhen(card)}
+        {sessionLabel ? ` · ${sessionLabel}` : ""}
       </p>
       <p className="line-clamp-2 text-xs text-muted">{overview}</p>
       {card.calories_burned !== null ? (

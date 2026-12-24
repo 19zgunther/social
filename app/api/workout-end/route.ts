@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { authCheck } from "@/app/api/auth_utils";
 import { prisma } from "@/app/lib/prisma";
+import {
+  normalizeWorkoutTitle,
+  parseWorkoutSessionType,
+} from "@/app/lib/workoutExercises";
 import { generateWorkoutTitle } from "@/app/lib/workouts/titleLlm";
 import {
   autoEndStaleWorkoutsForUser,
@@ -76,11 +80,29 @@ export async function POST(request: Request) {
       endedAt = startedAt;
     }
 
-    const title = await generateWorkoutTitle({
-      username: authResult.username,
-      actorUserId: authResult.user_id,
-      activity,
-    });
+    const customTitle =
+      body.title !== undefined ? normalizeWorkoutTitle(body.title) : normalizeWorkoutTitle(existing.title);
+    const sessionType =
+      body.session_type !== undefined
+        ? body.session_type === null
+          ? null
+          : parseWorkoutSessionType(body.session_type)
+        : parseWorkoutSessionType(existing.session_type);
+    if (body.session_type !== undefined && body.session_type !== null && !sessionType) {
+      return NextResponse.json(
+        { error: { code: "invalid_session_type", message: "Pick a valid workout type." } },
+        { status: 400 },
+      );
+    }
+
+    const title =
+      customTitle ??
+      (await generateWorkoutTitle({
+        username: authResult.username,
+        actorUserId: authResult.user_id,
+        activity,
+        sessionType,
+      }));
 
     const updated = await prisma.workouts.update({
       where: { id: existing.id },
@@ -88,6 +110,7 @@ export async function POST(request: Request) {
         started_at: startedAt,
         ended_at: endedAt,
         title,
+        session_type: sessionType,
       },
       select: WORKOUT_CARD_SELECT,
     });
@@ -99,6 +122,8 @@ export async function POST(request: Request) {
       actorUserId: authResult.user_id,
       username: authResult.username,
       activity,
+      title,
+      sessionType,
     }).catch((error) => {
       console.error("workout_end_notify_failed", error);
     });

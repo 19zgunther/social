@@ -3,8 +3,10 @@ import {
   summarizeWorkoutTotals,
   workoutOverviewText,
 } from "@/app/lib/workouts/workoutHelpers";
+import { workoutSessionTypeLabel } from "@/app/lib/workoutExercises";
 import {
   formatActivityForPrompt,
+  formatWorkoutSessionForPrompt,
   KEYWORDS_TO_USE,
   workoutChatCompletion,
 } from "@/app/lib/workouts/workoutLlmShared";
@@ -44,7 +46,11 @@ export const END_MESSAGE_IDEAS = [
   "<user> just leveled up. You're still on the tutorial.",
 ];
 
-function fallbackStartBody(username: string): string {
+function fallbackStartBody(username: string, sessionType?: string | null): string {
+  const sessionLabel = workoutSessionTypeLabel(sessionType);
+  if (sessionLabel) {
+    return `${username} started ${sessionLabel.toLowerCase()}`;
+  }
   const templates = [
     `${username} is getting big`,
     `${username} is pumping iron`,
@@ -53,8 +59,16 @@ function fallbackStartBody(username: string): string {
   return templates[Math.floor(Math.random() * templates.length)] ?? `${username} started a workout`;
 }
 
-function fallbackEndBody(username: string, activity: WorkoutActivityData): string {
+function fallbackEndBody(
+  username: string,
+  activity: WorkoutActivityData,
+  sessionType?: string | null,
+): string {
+  const sessionLabel = workoutSessionTypeLabel(sessionType);
   const totals = summarizeWorkoutTotals(activity);
+  if (sessionLabel && totals.totalLiftedLbs <= 0 && totals.totalDistanceMiles <= 0) {
+    return `${username} finished ${sessionLabel.toLowerCase()}`;
+  }
   if (totals.totalLiftedLbs > 0) {
     const lbs = Math.round(totals.totalLiftedLbs);
     const templates = [
@@ -80,6 +94,8 @@ export async function generateWorkoutStartNotification(input: {
   username: string;
   actorUserId: string;
   recipientUserId: string;
+  title?: string | null;
+  sessionType?: string | null;
 }): Promise<string> {
   const weekAgo = new Date();
   weekAgo.setDate(weekAgo.getDate() - 7);
@@ -97,6 +113,10 @@ export async function generateWorkoutStartNotification(input: {
     `Username: ${input.username}`,
     `Example styles: ${START_MESSAGE_IDEAS.join(" | ")}`,
     `Optional keywords/phrases to weave in: ${KEYWORDS_TO_USE.join(", ")}`,
+    formatWorkoutSessionForPrompt({
+      title: input.title,
+      sessionType: input.sessionType,
+    }),
     `Actor workout days last week/month: ${actorWeek}/${actorMonth}`,
     `Recipient workout days last week/month: ${recipientWeek}/${recipientMonth}`,
     "Keep it under 100 characters. Do not include the word Notification.",
@@ -108,7 +128,7 @@ export async function generateWorkoutStartNotification(input: {
     prompt,
     maxTokens: 80,
   });
-  return llm ?? fallbackStartBody(input.username);
+  return llm ?? fallbackStartBody(input.username, input.sessionType);
 }
 
 export async function generateWorkoutEndNotification(input: {
@@ -116,6 +136,8 @@ export async function generateWorkoutEndNotification(input: {
   actorUserId: string;
   recipientUserId: string;
   activity: WorkoutActivityData;
+  title?: string | null;
+  sessionType?: string | null;
 }): Promise<string> {
   const weekAgo = new Date();
   weekAgo.setDate(weekAgo.getDate() - 7);
@@ -134,6 +156,10 @@ export async function generateWorkoutEndNotification(input: {
     `Username: ${input.username}`,
     `Example styles: ${END_MESSAGE_IDEAS.join(" | ")}`,
     `Optional keywords/phrases to weave in: ${KEYWORDS_TO_USE.join(", ")}`,
+    formatWorkoutSessionForPrompt({
+      title: input.title,
+      sessionType: input.sessionType,
+    }),
     `Totals: lifted=${Math.round(totals.totalLiftedLbs)} lbs, distance=${totals.totalDistanceMiles.toFixed(1)} mi, overview=${workoutOverviewText(input.activity)}`,
     `Full workout:\n${formatActivityForPrompt(input.activity)}`,
     `Actor workout days last week/month: ${actorWeek}/${actorMonth}`,
@@ -147,5 +173,5 @@ export async function generateWorkoutEndNotification(input: {
     prompt,
     maxTokens: 80,
   });
-  return llm ?? fallbackEndBody(input.username, input.activity);
+  return llm ?? fallbackEndBody(input.username, input.activity, input.sessionType);
 }

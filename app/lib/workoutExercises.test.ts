@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   activityDataToStorage,
+  normalizeWorkoutTitle,
   parseWorkoutActivityData,
+  parseWorkoutSessionType,
+  workoutSessionTypeLabel,
 } from "@/app/lib/workoutExercises";
 
 describe("parseWorkoutActivityData", () => {
@@ -75,5 +78,18 @@ describe("activityDataToStorage", () => {
         sets: [{ weight_lbs: 40, reps: 12 }],
       },
     });
+  });
+});
+
+describe("workout session metadata", () => {
+  it("accepts known session types and labels them", () => {
+    expect(parseWorkoutSessionType("push_day")).toBe("push_day");
+    expect(workoutSessionTypeLabel("push_day")).toBe("Push day");
+    expect(parseWorkoutSessionType("not_a_type")).toBeNull();
+  });
+
+  it("normalizes custom titles", () => {
+    expect(normalizeWorkoutTitle("  Chest   day  ")).toBe("Chest day");
+    expect(normalizeWorkoutTitle("   ")).toBeNull();
   });
 });

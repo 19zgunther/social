@@ -9,6 +9,7 @@ import {
   activityDataToStorage,
   getWorkoutExercise,
   parseWorkoutActivityData,
+  parseWorkoutSessionType,
 } from "@/app/lib/workoutExercises";
 import {
   estimateWorkoutCalories,
@@ -45,6 +46,7 @@ type WorkoutRow = {
   started_at: Date;
   ended_at: Date | null;
   title: string | null;
+  session_type: string | null;
   activity_data: Prisma.JsonValue;
   photo_id: string | null;
   comments_data: Prisma.JsonValue;
@@ -57,6 +59,7 @@ export const WORKOUT_CARD_SELECT = {
   started_at: true,
   ended_at: true,
   title: true,
+  session_type: true,
   activity_data: true,
   photo_id: true,
   comments_data: true,
@@ -385,6 +388,7 @@ export async function serializeWorkoutCards(
       started_at: row.started_at.toISOString(),
       ended_at: endedAt ? endedAt.toISOString() : null,
       title: row.title,
+      session_type: parseWorkoutSessionType(row.session_type),
       activity_data: activity,
       photo_id: row.photo_id,
       photo_url: photoUrl,

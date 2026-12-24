@@ -15,8 +15,11 @@ import {
   getWorkoutExercise,
   normalizeWorkoutExerciseName,
   OTHER_WORKOUT_EXERCISE_ID,
+  parseWorkoutSessionType,
   WORKOUT_EXERCISE_NAME_MAX_LENGTH,
   WORKOUT_EXERCISES,
+  WORKOUT_SESSION_TYPES,
+  WORKOUT_TITLE_MAX_LENGTH,
 } from "@/app/lib/workoutExercises";
 import { Button, TextField } from "@/app/ui-components";
 import type {
@@ -26,6 +29,7 @@ import type {
   WorkoutCard,
   WorkoutCustomExercise,
   WorkoutExerciseKind,
+  WorkoutSessionType,
   WorkoutSet,
 } from "@/app/types/interfaces";
 
@@ -49,7 +53,10 @@ type ActiveWorkoutEditorProps = {
   workout: WorkoutCard;
   customExercises: WorkoutCustomExercise[];
   isEnding: boolean;
-  onEnd: () => void;
+  onEnd: (meta: {
+    title: string | null;
+    session_type: WorkoutSessionType | null;
+  }) => void;
   onCancel: () => void;
   onUpdated: (workout: WorkoutCard) => void;
   onCustomExerciseSaved: (exercise: WorkoutCustomExercise) => void;
@@ -123,6 +130,10 @@ export default function ActiveWorkoutEditor({
   onCustomExerciseSaved,
 }: ActiveWorkoutEditorProps) {
   const [activity, setActivity] = useState<WorkoutActivityData>(workout.activity_data ?? {});
+  const [titleDraft, setTitleDraft] = useState(workout.title ?? "");
+  const [sessionType, setSessionType] = useState<WorkoutSessionType | null>(
+    workout.session_type,
+  );
   const [drafts, setDrafts] = useState<Record<string, DraftInputs>>({});
   const [statusMessage, setStatusMessage] = useState("");
   const [customName, setCustomName] = useState("");
@@ -136,7 +147,10 @@ export default function ActiveWorkoutEditor({
     index: number;
   } | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const titleTimerRef = useRef<number | null>(null);
   const workoutIdRef = useRef(workout.id);
+  const titleDraftRef = useRef(titleDraft);
+  const sessionTypeRef = useRef(sessionType);
   const finishingCustomRef = useRef(false);
   const removeSetModal = useAnimatedModal();
   const customModal = useAnimatedModal();
@@ -148,9 +162,20 @@ export default function ActiveWorkoutEditor({
   }, [workout.id]);
 
   useEffect(() => {
+    titleDraftRef.current = titleDraft;
+  }, [titleDraft]);
+
+  useEffect(() => {
+    sessionTypeRef.current = sessionType;
+  }, [sessionType]);
+
+  useEffect(() => {
     return () => {
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
+      }
+      if (titleTimerRef.current !== null) {
+        window.clearTimeout(titleTimerRef.current);
       }
     };
   }, []);
@@ -167,6 +192,58 @@ export default function ActiveWorkoutEditor({
     }
     const payload = (await response.json()) as { workout: WorkoutCard };
     onUpdated(payload.workout);
+  };
+
+  const persistMeta = async (patch: {
+    title?: string | null;
+    session_type?: WorkoutSessionType | null;
+  }): Promise<boolean> => {
+    setStatusMessage("");
+    const response = await postWithAuth("/api/workout-update", {
+      workout_id: workoutIdRef.current,
+      ...patch,
+    });
+    if (!response.ok) {
+      setStatusMessage(await readErrorMessage(response));
+      return false;
+    }
+    const payload = (await response.json()) as { workout: WorkoutCard };
+    onUpdated(payload.workout);
+    return true;
+  };
+
+  const scheduleTitlePersist = (nextTitle: string) => {
+    titleDraftRef.current = nextTitle;
+    setTitleDraft(nextTitle);
+    if (titleTimerRef.current !== null) {
+      window.clearTimeout(titleTimerRef.current);
+    }
+    titleTimerRef.current = window.setTimeout(() => {
+      void persistMeta({ title: nextTitle.trim() || null });
+    }, 250);
+  };
+
+  const onSessionTypeChange = (value: string) => {
+    const next = value ? parseWorkoutSessionType(value) : null;
+    sessionTypeRef.current = next;
+    setSessionType(next);
+    void persistMeta({ session_type: next });
+  };
+
+  const flushPendingSaves = async (): Promise<boolean> => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      await persistActivity(activity);
+    }
+    if (titleTimerRef.current !== null) {
+      window.clearTimeout(titleTimerRef.current);
+      titleTimerRef.current = null;
+    }
+    return persistMeta({
+      title: titleDraftRef.current.trim() || null,
+      session_type: sessionTypeRef.current,
+    });
   };
 
   const schedulePersist = (nextActivity: WorkoutActivityData) => {
@@ -374,6 +451,19 @@ export default function ActiveWorkoutEditor({
     });
   };
 
+  const onEndClick = () => {
+    void (async () => {
+      const saved = await flushPendingSaves();
+      if (!saved) {
+        return;
+      }
+      onEnd({
+        title: titleDraftRef.current.trim() || null,
+        session_type: sessionTypeRef.current,
+      });
+    })();
+  };
+
   const exerciseIds = Object.keys(activity);
   const availableCatalog = WORKOUT_EXERCISES.filter((exercise) => !activity[exercise.id]);
   const availableCustom = customExercises.filter((exercise) => !activity[exercise.id]);
@@ -396,6 +486,39 @@ export default function ActiveWorkoutEditor({
         >
           <CloseIcon className="h-4 w-4" />
         </button>
+      </div>
+
+      <TextField
+        label="Title"
+        value={titleDraft}
+        onChange={(event) => scheduleTitlePersist(event.target.value)}
+        placeholder="Optional — AI will name it if you skip this"
+        maxLength={WORKOUT_TITLE_MAX_LENGTH}
+        autoComplete="off"
+        disabled={isEnding}
+      />
+
+      <div className="relative">
+        <select
+          value={sessionType ?? ""}
+          onChange={(event) => {
+            onSessionTypeChange(event.target.value);
+          }}
+          disabled={isEnding}
+          className="w-full appearance-none rounded-xl border border-border bg-bg py-2.5 pl-3 pr-10 text-sm text-foreground outline-none focus:border-accent"
+          aria-label="Workout type"
+        >
+          <option value="">What are you doing?</option>
+          {WORKOUT_SESSION_TYPES.map((entry) => (
+            <option key={entry.id} value={entry.id}>
+              {entry.label}
+            </option>
+          ))}
+        </select>
+        <ChevronDownIcon
+          className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+          aria-hidden
+        />
       </div>
 
       <div className="relative">
@@ -526,7 +649,7 @@ export default function ActiveWorkoutEditor({
         type="button"
         className="w-full"
         disabled={isEnding}
-        onClick={onEnd}
+        onClick={onEndClick}
       >
         End workout
       </Button>

@@ -4,7 +4,7 @@ import {
   generateWorkoutEndNotification,
   generateWorkoutStartNotification,
 } from "@/app/lib/workouts/notificationLlm";
-import type { WorkoutActivityData } from "@/app/types/interfaces";
+import type { WorkoutActivityData, WorkoutSessionType } from "@/app/types/interfaces";
 
 async function loadNotifiableGroupMemberIds(
   actorUserId: string,
@@ -41,6 +41,8 @@ async function loadNotifiableGroupMemberIds(
 export async function notifyGroupsWorkoutStarted(input: {
   actorUserId: string;
   username: string;
+  title?: string | null;
+  sessionType?: WorkoutSessionType | null;
 }): Promise<void> {
   const recipientIds = await loadNotifiableGroupMemberIds(input.actorUserId, "start");
   if (recipientIds.length === 0) {
@@ -53,6 +55,8 @@ export async function notifyGroupsWorkoutStarted(input: {
         username: input.username,
         actorUserId: input.actorUserId,
         recipientUserId,
+        title: input.title,
+        sessionType: input.sessionType,
       });
       try {
         await sendPushToUsers({
@@ -74,6 +78,8 @@ export async function notifyGroupsWorkoutEnded(input: {
   actorUserId: string;
   username: string;
   activity: WorkoutActivityData;
+  title?: string | null;
+  sessionType?: WorkoutSessionType | null;
 }): Promise<void> {
   const recipientIds = await loadNotifiableGroupMemberIds(input.actorUserId, "end");
   console.log("workout_end_notify_recipients", {
@@ -93,6 +99,8 @@ export async function notifyGroupsWorkoutEnded(input: {
         actorUserId: input.actorUserId,
         recipientUserId,
         activity: input.activity,
+        title: input.title,
+        sessionType: input.sessionType,
       });
       const payload = {
         title: "Workout finished",

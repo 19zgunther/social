@@ -3,6 +3,10 @@ import { authCheck } from "@/app/api/auth_utils";
 import { mainBucketUserObjectExists } from "@/app/api/server_file_storage_utils";
 import { prisma } from "@/app/lib/prisma";
 import {
+  normalizeWorkoutTitle,
+  parseWorkoutSessionType,
+} from "@/app/lib/workoutExercises";
+import {
   activityDataToJson,
   autoEndStaleWorkoutsForUser,
   loadUsersByIds,
@@ -49,6 +53,7 @@ export async function POST(request: Request) {
       started_at?: Date;
       ended_at?: Date | null;
       title?: string | null;
+      session_type?: string | null;
       activity_updated_at?: Date;
     } = {};
 
@@ -73,7 +78,21 @@ export async function POST(request: Request) {
       data.activity_updated_at = new Date();
     }
     if (typeof body.title === "string" || body.title === null) {
-      data.title = body.title;
+      data.title = normalizeWorkoutTitle(body.title);
+    }
+    if (body.session_type !== undefined) {
+      if (body.session_type === null) {
+        data.session_type = null;
+      } else {
+        const sessionType = parseWorkoutSessionType(body.session_type);
+        if (!sessionType) {
+          return NextResponse.json(
+            { error: { code: "invalid_session_type", message: "Pick a valid workout type." } },
+            { status: 400 },
+          );
+        }
+        data.session_type = sessionType;
+      }
     }
     if (body.started_at) {
       const parsed = new Date(body.started_at);

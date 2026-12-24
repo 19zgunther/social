@@ -67,6 +67,7 @@ export async function generateDailyOverviewSuggestions(input: {
     "Write 2-4 short bullet points of real workout suggestions and basic metrics for this user.",
     "Use the provided facts. Do not invent PRs, dates, or numbers that are not in the facts.",
     "Suggestions can use the app catalog, and can also add extra ideas (legs, core, stretching, rest, a long walk) if that helps balance.",
+    "If session types are labeled (push day, pull day, running, etc), use that history to suggest what to train next and to avoid repeating the same split blindly.",
     "Keep each bullet to one sentence. Mix a recent-habit note, a PR/metric note, and a concrete suggestion.",
     `Username: ${input.username}`,
     `Today's title: ${input.title}`,

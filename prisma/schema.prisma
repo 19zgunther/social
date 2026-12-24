@@ -383,6 +383,8 @@ model workouts {
   started_at          DateTime  @db.Timestamptz(6)
   ended_at            DateTime? @db.Timestamptz(6)
   title               String?
+  /// User-selected session type such as push_day, running, or lifting.
+  session_type        String?
   activity_data       Json      @default("{}") @db.Json
   photo_id            String?   @db.Uuid
   /// Engagement blob (same shape as posts.data comments/likes). V1 writes root emoji reactions only.

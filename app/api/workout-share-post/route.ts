@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { authCheck } from "@/app/api/auth_utils";
 import { prisma } from "@/app/lib/prisma";
 import { createPostForUser } from "@/app/lib/createPostForUser";
+import { workoutSessionTypeLabel } from "@/app/lib/workoutExercises";
 import {
   autoEndStaleWorkoutsForUser,
   parseWorkoutActivityData,
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
       select: {
         id: true,
         title: true,
+        session_type: true,
         photo_id: true,
         activity_data: true,
       },
@@ -58,7 +60,9 @@ export async function POST(request: Request) {
 
     const overview = workoutOverviewText(parseWorkoutActivityData(workout.activity_data));
     const title = workout.title?.trim();
-    const text = title ? `${title}\n${overview}` : overview;
+    const sessionLabel = workoutSessionTypeLabel(workout.session_type);
+    const detail = sessionLabel ? `${sessionLabel} · ${overview}` : overview;
+    const text = title ? `${title}\n${detail}` : detail;
     const result = await createPostForUser({
       authorUserId: authResult.user_id,
       authorUsername: authResult.username,

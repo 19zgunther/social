@@ -4,6 +4,7 @@ import type {
   WeightedSet,
   WorkoutActivityData,
   WorkoutActivityEntry,
+  WorkoutSessionType,
   WorkoutSet,
 } from "@/app/types/interfaces";
 
@@ -16,7 +17,61 @@ export type WorkoutExercise = {
 };
 
 export const WORKOUT_EXERCISE_NAME_MAX_LENGTH = 60;
+export const WORKOUT_TITLE_MAX_LENGTH = 80;
 export const OTHER_WORKOUT_EXERCISE_ID = "__other__";
+
+export const WORKOUT_SESSION_TYPES: readonly {
+  id: WorkoutSessionType;
+  label: string;
+}[] = [
+  { id: "running", label: "Running" },
+  { id: "lifting", label: "Lifting" },
+  { id: "pull_day", label: "Pull day" },
+  { id: "push_day", label: "Push day" },
+  { id: "chest_day", label: "Chest day" },
+  { id: "arms_day", label: "Arms day" },
+  { id: "leg_day", label: "Leg day" },
+  { id: "back_day", label: "Back day" },
+  { id: "shoulders", label: "Shoulders" },
+  { id: "full_body", label: "Full body" },
+  { id: "biking", label: "Biking" },
+  { id: "swimming", label: "Swimming" },
+  { id: "cardio", label: "Cardio" },
+  { id: "walk", label: "Walk" },
+  { id: "core", label: "Core" },
+] as const;
+
+const SESSION_TYPE_IDS = new Set<string>(WORKOUT_SESSION_TYPES.map((entry) => entry.id));
+const SESSION_TYPE_LABELS = new Map(
+  WORKOUT_SESSION_TYPES.map((entry) => [entry.id, entry.label]),
+);
+
+export function parseWorkoutSessionType(value: unknown): WorkoutSessionType | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!SESSION_TYPE_IDS.has(trimmed)) {
+    return null;
+  }
+  return trimmed as WorkoutSessionType;
+}
+
+export function workoutSessionTypeLabel(value: unknown): string | null {
+  const parsed = parseWorkoutSessionType(value);
+  return parsed ? (SESSION_TYPE_LABELS.get(parsed) ?? parsed) : null;
+}
+
+export function normalizeWorkoutTitle(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.replace(/\s+/g, " ").trim();
+  if (!trimmed) {
+    return null;
+  }
+  return trimmed.slice(0, WORKOUT_TITLE_MAX_LENGTH);
+}
 
 export const WORKOUT_EXERCISES: readonly WorkoutExercise[] = [
   { id: "chinups", name: "Chinups", kind: "bodyweight" },

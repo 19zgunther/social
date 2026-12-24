@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { workoutSessionTypeLabel } from "@/app/lib/workoutExercises";
 import type { WorkoutActivityData } from "@/app/types/interfaces";
 
 export const OPENAI_MODEL = "gpt-4o-mini";
@@ -99,4 +100,17 @@ export function formatActivityForPrompt(activity: WorkoutActivityData): string {
     lines.push(`${entry.name || exerciseId}: ${JSON.stringify(entry.sets)}`);
   }
   return lines.length > 0 ? lines.join("\n") : "(empty)";
+}
+
+export function formatWorkoutSessionForPrompt(input: {
+  title?: string | null;
+  sessionType?: string | null;
+}): string {
+  const sessionLabel = workoutSessionTypeLabel(input.sessionType);
+  const title = input.title?.trim();
+  return [
+    sessionLabel ? `Session type: ${sessionLabel}` : "Session type: not specified",
+    title ? `Workout title: ${title}` : "Workout title: none yet",
+    "Use the session type and title as strong signals for tone, jokes, and what they trained.",
+  ].join("\n");
 }
