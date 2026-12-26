@@ -11,6 +11,10 @@ const KOKORO_VOICE_ID = "af_heart" as const;
 
 const OS_SPEECH_BASE_RATE = 0.95;
 const MAX_CHUNK_CHARS = 260;
+const KOKORO_CRASH_BREADCRUMB_KEY = "ereader_kokoro_loading_ts";
+const KOKORO_CRASH_WINDOW_MS = 15 * 60 * 1000;
+
+export type ReaderVoiceEngine = "kokoro" | "system";
 
 type KokoroDevice = "webgpu" | "wasm";
 type KokoroDtype = "fp32" | "q8";
@@ -36,35 +40,46 @@ type GpuNavigator = Navigator & {
   };
 };
 
+type WebkitAudioWindow = Window & {
+  webkitAudioContext?: typeof AudioContext;
+};
+
 export type ReaderSpeechStatus = {
   phase: "idle" | "loading" | "ready" | "failed";
   detail: string;
-  lastSpokenEngine: "kokoro" | "system" | null;
+  lastSpokenEngine: ReaderVoiceEngine | null;
 };
 
 export type SpeakPageArgs = {
   speed: number;
+  preferredEngine: ReaderVoiceEngine;
   onProgress?: (chunkIndex: number, totalChunks: number) => void;
-  onEngine?: (engine: "kokoro" | "system") => void;
+  onEngine?: (engine: ReaderVoiceEngine) => void;
   onEnd: () => void;
   onError: (message: string) => void;
 };
 
+type GeneratedPcm = {
+  samples: Float32Array;
+  sampleRate: number;
+};
+
 type SpeechQueueItem = {
   text: string;
-  blobPromise: Promise<Blob | null> | null;
+  pcmPromise: Promise<GeneratedPcm | null> | null;
 };
 
 const PREFERRED_VOICE_NAME =
   /Samantha|Ava|Karen|Moira|Google US English|Enhanced|Premium|Neural|Natural/i;
 
-const COMMON_ABBREV_RE = /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|Capt|Col|Gen|Lt|Rev|vs|etc|Fig|No|Vol)\.$/;
+const COMMON_ABBREV_RE =
+  /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|Capt|Col|Gen|Lt|Rev|vs|etc|Fig|No|Vol)\.$/;
 
 let speakGeneration = 0;
 let activeSpeed = 1;
 let isPaused = false;
-let currentAudio: HTMLAudioElement | null = null;
-let currentObjectUrl: string | null = null;
+let sharedAudioCtx: AudioContext | null = null;
+let currentSource: AudioBufferSourceNode | null = null;
 let usingOsEngine = false;
 
 let kokoroModule: KokoroModule | null = null;
@@ -96,6 +111,66 @@ export function subscribeReaderSpeechStatus(
   };
 }
 
+function isIosOrSafari(): boolean {
+  if (typeof navigator === "undefined") {
+    return false;
+  }
+  const ua = navigator.userAgent;
+  const isIos =
+    /iP(hone|od|ad)/i.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (isIos) {
+    return true;
+  }
+  const isSafari =
+    /Safari/i.test(ua) &&
+    !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/i.test(ua);
+  return isSafari;
+}
+
+function hasRecentKokoroCrashBreadcrumb(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  try {
+    const raw = window.localStorage.getItem(KOKORO_CRASH_BREADCRUMB_KEY);
+    if (!raw) {
+      return false;
+    }
+    const ts = Number(raw);
+    if (!Number.isFinite(ts) || Date.now() - ts > KOKORO_CRASH_WINDOW_MS) {
+      window.localStorage.removeItem(KOKORO_CRASH_BREADCRUMB_KEY);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function clearKokoroCrashBreadcrumb(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.removeItem(KOKORO_CRASH_BREADCRUMB_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function resetKokoroFailure(): void {
+  clearKokoroCrashBreadcrumb();
+  if (speechStatus.phase === "failed") {
+    kokoroWarmPromise = null;
+    setSpeechStatus({
+      phase: "idle",
+      detail: "Ready",
+      lastSpokenEngine: speechStatus.lastSpokenEngine,
+    });
+  }
+}
+
 function isBrowserSpeechSynthesisSupported(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -107,17 +182,63 @@ function isKokoroReady(): boolean {
   return speechStatus.phase === "ready" && kokoroTts !== null;
 }
 
-function clearAudioPlayback(): void {
-  if (currentAudio) {
-    currentAudio.onended = null;
-    currentAudio.onerror = null;
-    currentAudio.pause();
-    currentAudio.src = "";
-    currentAudio = null;
+function getAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") {
+    return null;
   }
-  if (currentObjectUrl) {
-    URL.revokeObjectURL(currentObjectUrl);
-    currentObjectUrl = null;
+  if (sharedAudioCtx && sharedAudioCtx.state !== "closed") {
+    return sharedAudioCtx;
+  }
+  const AudioCtx =
+    window.AudioContext ?? (window as WebkitAudioWindow).webkitAudioContext;
+  if (!AudioCtx) {
+    return null;
+  }
+  sharedAudioCtx = new AudioCtx();
+  return sharedAudioCtx;
+}
+
+/**
+ * Call synchronously inside a user tap/click handler so iOS Safari unlocks
+ * Web Audio (and SpeechSynthesis when starting playback) before async work.
+ */
+export function unlockReaderAudio(unlockSpeechSynthesis = false): void {
+  const ctx = getAudioContext();
+  if (ctx && ctx.state === "suspended") {
+    void ctx.resume().catch(() => {
+      // Ignore unlock rejection; play path handles fallback.
+    });
+  }
+  if (
+    unlockSpeechSynthesis &&
+    isIosOrSafari() &&
+    isBrowserSpeechSynthesisSupported() &&
+    !window.speechSynthesis.speaking
+  ) {
+    try {
+      const prime = new SpeechSynthesisUtterance("");
+      prime.volume = 0;
+      window.speechSynthesis.speak(prime);
+    } catch {
+      // Ignore SpeechSynthesis unlock failures.
+    }
+  }
+}
+
+function clearAudioPlayback(): void {
+  if (currentSource) {
+    currentSource.onended = null;
+    try {
+      currentSource.stop();
+    } catch {
+      // Already stopped.
+    }
+    try {
+      currentSource.disconnect();
+    } catch {
+      // Ignore disconnect errors.
+    }
+    currentSource = null;
   }
 }
 
@@ -126,6 +247,9 @@ export function stopReaderSpeech(): void {
   isPaused = false;
   usingOsEngine = false;
   clearAudioPlayback();
+  if (sharedAudioCtx && sharedAudioCtx.state === "suspended") {
+    void sharedAudioCtx.resume().catch(() => {});
+  }
   if (isBrowserSpeechSynthesisSupported()) {
     window.speechSynthesis.cancel();
   }
@@ -133,8 +257,8 @@ export function stopReaderSpeech(): void {
 
 export function pauseReaderSpeech(): void {
   isPaused = true;
-  if (currentAudio && !currentAudio.paused) {
-    currentAudio.pause();
+  if (currentSource && sharedAudioCtx && sharedAudioCtx.state === "running") {
+    void sharedAudioCtx.suspend().catch(() => {});
   }
   if (usingOsEngine && isBrowserSpeechSynthesisSupported()) {
     window.speechSynthesis.pause();
@@ -143,10 +267,8 @@ export function pauseReaderSpeech(): void {
 
 export function resumeReaderSpeech(): void {
   isPaused = false;
-  if (currentAudio && currentAudio.paused) {
-    void currentAudio.play().catch(() => {
-      // Ignore play rejection if audio was already cleared.
-    });
+  if (sharedAudioCtx && sharedAudioCtx.state === "suspended") {
+    void sharedAudioCtx.resume().catch(() => {});
   }
   if (usingOsEngine && isBrowserSpeechSynthesisSupported()) {
     window.speechSynthesis.resume();
@@ -155,8 +277,8 @@ export function resumeReaderSpeech(): void {
 
 export function setReaderSpeechSpeed(speed: number): void {
   activeSpeed = speed;
-  if (currentAudio) {
-    currentAudio.playbackRate = speed;
+  if (currentSource) {
+    currentSource.playbackRate.value = speed;
   }
 }
 
@@ -273,11 +395,12 @@ function pickOsVoice(): SpeechSynthesisVoice | null {
 function speakWithOs(
   text: string,
   callbacks: {
-    onEngine?: (engine: "kokoro" | "system") => void;
+    onEngine?: (engine: ReaderVoiceEngine) => void;
     onEnd: () => void;
     onError: (message: string) => void;
   },
   generation: number,
+  reasonDetail?: string,
 ): void {
   if (!isBrowserSpeechSynthesisSupported()) {
     callbacks.onError("Speech synthesis isn't supported in this browser.");
@@ -289,10 +412,7 @@ function speakWithOs(
   setSpeechStatus({
     ...speechStatus,
     lastSpokenEngine: "system",
-    detail:
-      speechStatus.phase === "ready"
-        ? "Using system voice"
-        : speechStatus.detail,
+    detail: reasonDetail ?? "System voice",
   });
 
   let settled = false;
@@ -372,23 +492,48 @@ function speakWithOs(
   window.speechSynthesis.speak(utterance);
 }
 
-function playWavBlob(
-  blob: Blob,
+async function playPcmAudio(
+  pcm: GeneratedPcm,
   callbacks: {
-    onEngine?: (engine: "kokoro" | "system") => void;
+    onEngine?: (engine: ReaderVoiceEngine) => void;
     onEnd: () => void;
     onError: (message: string) => void;
   },
   generation: number,
-): void {
+): Promise<void> {
   clearAudioPlayback();
   usingOsEngine = false;
 
-  const objectUrl = URL.createObjectURL(blob);
-  currentObjectUrl = objectUrl;
-  const audio = new Audio(objectUrl);
-  audio.playbackRate = activeSpeed;
-  currentAudio = audio;
+  const ctx = getAudioContext();
+  if (!ctx) {
+    callbacks.onError("Web Audio isn't supported in this browser.");
+    return;
+  }
+
+  if (!isPaused && ctx.state === "suspended") {
+    try {
+      await ctx.resume();
+    } catch {
+      if (generation !== speakGeneration) {
+        return;
+      }
+      callbacks.onError("Tap Play again to enable audio.");
+      return;
+    }
+  }
+
+  if (generation !== speakGeneration) {
+    return;
+  }
+
+  const audioBuffer = ctx.createBuffer(1, pcm.samples.length, pcm.sampleRate);
+  audioBuffer.getChannelData(0).set(pcm.samples);
+
+  const source = ctx.createBufferSource();
+  source.buffer = audioBuffer;
+  source.playbackRate.value = activeSpeed;
+  source.connect(ctx.destination);
+  currentSource = source;
 
   const deviceLabel = kokoroDevice === "webgpu" ? "WebGPU" : "WASM";
   callbacks.onEngine?.("kokoro");
@@ -398,35 +543,25 @@ function playWavBlob(
     lastSpokenEngine: "kokoro",
   });
 
-  audio.onended = () => {
+  source.onended = () => {
     if (generation !== speakGeneration) {
       return;
     }
-    clearAudioPlayback();
+    if (currentSource === source) {
+      currentSource = null;
+    }
+    try {
+      source.disconnect();
+    } catch {
+      // Ignore disconnect errors.
+    }
     callbacks.onEnd();
   };
-  audio.onerror = () => {
-    if (generation !== speakGeneration) {
-      return;
-    }
-    clearAudioPlayback();
-    callbacks.onError("Couldn't play generated audio.");
-  };
 
-  if (isPaused) {
-    return;
+  if (isPaused && ctx.state === "running") {
+    void ctx.suspend().catch(() => {});
   }
-
-  const playResult = audio.play();
-  if (playResult && typeof playResult.then === "function") {
-    playResult.catch(() => {
-      if (generation !== speakGeneration) {
-        return;
-      }
-      clearAudioPlayback();
-      callbacks.onError("Couldn't play generated audio.");
-    });
-  }
+  source.start(0);
 }
 
 async function loadKokoroModule(): Promise<KokoroModule> {
@@ -450,8 +585,13 @@ function localOrtWasmPaths(): { wasm: string; mjs: string } {
   };
 }
 
-async function detectWebGpu(): Promise<boolean> {
-  if (typeof navigator === "undefined") {
+/**
+ * Only use WebGPU on desktop non-Safari browsers.
+ * iOS/Safari WebGPU allocates ~326 MB fp32 weights + Metal shaders which hits
+ * WebKit's per-tab Jetsam memory cap and crashes the page on iPhone.
+ */
+async function detectSafeWebGpu(): Promise<boolean> {
+  if (typeof navigator === "undefined" || isIosOrSafari()) {
     return false;
   }
   const nav = navigator as GpuNavigator;
@@ -496,9 +636,12 @@ async function createKokoroSession(
   moduleApi.env.wasmPaths = localOrtWasmPaths();
 
   const transformers = await import("@huggingface/transformers");
-  if (transformers.env.backends?.onnx?.wasm) {
-    transformers.env.backends.onnx.wasm.numThreads = 1;
-    transformers.env.backends.onnx.wasm.wasmPaths = localOrtWasmPaths();
+  if (transformers.env.backends?.onnx) {
+    transformers.env.backends.onnx.logLevel = "error";
+    if (transformers.env.backends.onnx.wasm) {
+      transformers.env.backends.onnx.wasm.numThreads = 1;
+      transformers.env.backends.onnx.wasm.wasmPaths = localOrtWasmPaths();
+    }
   }
 
   setSpeechStatus({
@@ -510,30 +653,48 @@ async function createKokoroSession(
     lastSpokenEngine: speechStatus.lastSpokenEngine,
   });
 
-  return moduleApi.KokoroTTS.from_pretrained(KOKORO_MODEL_ID, {
-    dtype,
-    device,
-    progress_callback: (info) => {
-      const detail = formatProgressDetail(info);
-      if (!detail) {
-        return;
-      }
-      setSpeechStatus({
-        phase: "loading",
-        detail,
-        lastSpokenEngine: speechStatus.lastSpokenEngine,
-      });
-    },
-  });
+  try {
+    window.localStorage.setItem(KOKORO_CRASH_BREADCRUMB_KEY, String(Date.now()));
+  } catch {
+    // Ignore storage errors.
+  }
+
+  try {
+    return await moduleApi.KokoroTTS.from_pretrained(KOKORO_MODEL_ID, {
+      dtype,
+      device,
+      progress_callback: (info) => {
+        const detail = formatProgressDetail(info);
+        if (!detail) {
+          return;
+        }
+        setSpeechStatus({
+          phase: "loading",
+          detail,
+          lastSpokenEngine: speechStatus.lastSpokenEngine,
+        });
+      },
+    });
+  } finally {
+    clearKokoroCrashBreadcrumb();
+  }
 }
 
-/** Download + warm Kokoro in-browser (WebGPU when available, else WASM). */
+/** Download + warm Kokoro in-browser (safe desktop WebGPU, else WASM q8). */
 export function warmReaderSpeech(): Promise<boolean> {
   if (typeof window === "undefined") {
     return Promise.resolve(false);
   }
   if (kokoroTts && speechStatus.phase === "ready") {
     return Promise.resolve(true);
+  }
+  if (hasRecentKokoroCrashBreadcrumb()) {
+    setSpeechStatus({
+      phase: "failed",
+      detail: "Low memory — using System voice",
+      lastSpokenEngine: "system",
+    });
+    return Promise.resolve(false);
   }
   if (kokoroWarmPromise) {
     return kokoroWarmPromise;
@@ -547,7 +708,7 @@ export function warmReaderSpeech(): Promise<boolean> {
 
   kokoroWarmPromise = loadKokoroModule()
     .then(async (moduleApi) => {
-      const preferWebGpu = await detectWebGpu();
+      const preferWebGpu = await detectSafeWebGpu();
 
       if (preferWebGpu) {
         try {
@@ -579,7 +740,7 @@ export function warmReaderSpeech(): Promise<boolean> {
       kokoroWarmPromise = null;
       setSpeechStatus({
         phase: "failed",
-        detail: "Using system voice",
+        detail: "Using System voice",
         lastSpokenEngine: speechStatus.lastSpokenEngine,
       });
       reportClientError("ereader_kokoro_warm", asError, {
@@ -592,10 +753,10 @@ export function warmReaderSpeech(): Promise<boolean> {
   return kokoroWarmPromise;
 }
 
-async function generateKokoroBlob(
+async function generateKokoroPcm(
   text: string,
   generation: number,
-): Promise<Blob | null> {
+): Promise<GeneratedPcm | null> {
   try {
     if (!kokoroTts) {
       const warmed = await warmReaderSpeech();
@@ -614,11 +775,14 @@ async function generateKokoroBlob(
       return null;
     }
 
-    const blob = rawAudio.toBlob();
-    if (!blob || blob.size < 44) {
+    const samples = rawAudio.audio;
+    if (!samples || samples.length === 0) {
       throw new Error("Kokoro returned empty audio");
     }
-    return blob;
+    return {
+      samples,
+      sampleRate: rawAudio.sampling_rate || 24_000,
+    };
   } catch (error) {
     const asError = error instanceof Error ? error : new Error(String(error));
     console.error("[kokoro] speak failed", asError);
@@ -631,15 +795,15 @@ async function generateKokoroBlob(
 }
 
 function prefetchKokoroItem(item: SpeechQueueItem, generation: number): void {
-  if (item.blobPromise !== null || !isKokoroReady()) {
+  if (item.pcmPromise !== null || !isKokoroReady()) {
     return;
   }
-  item.blobPromise = generateKokoroBlob(item.text, generation);
+  item.pcmPromise = generateKokoroPcm(item.text, generation);
 }
 
 /**
- * Speak one page's text sentence-by-sentence with next-sentence Kokoro prefetch,
- * falling back cleanly to browser SpeechSynthesis if Kokoro is unavailable.
+ * Speak one page's text sentence-by-sentence, using Kokoro (with safe WASM q8
+ * on Safari/iOS and WebGPU fp32 on desktop Chromium) or browser SpeechSynthesis.
  */
 export function speakPageText(text: string, args: SpeakPageArgs): void {
   stopReaderSpeech();
@@ -654,9 +818,10 @@ export function speakPageText(text: string, args: SpeakPageArgs): void {
 
   const queue: SpeechQueueItem[] = chunks.map((chunk) => ({
     text: chunk,
-    blobPromise: null,
+    pcmPromise: null,
   }));
   const totalChunks = queue.length;
+  const useKokoro = args.preferredEngine === "kokoro";
   let currentIndex = 0;
 
   async function speakNext(): Promise<void> {
@@ -671,16 +836,6 @@ export function speakPageText(text: string, args: SpeakPageArgs): void {
 
     args.onProgress?.(currentIndex + 1, totalChunks);
 
-    if (!isKokoroReady() && speechStatus.phase !== "failed") {
-      await warmReaderSpeech();
-    }
-    if (generation !== speakGeneration) {
-      return;
-    }
-
-    prefetchKokoroItem(item, generation);
-
-    const nextItem = queue[currentIndex + 1];
     const onChunkDone = () => {
       if (generation !== speakGeneration) {
         return;
@@ -689,25 +844,39 @@ export function speakPageText(text: string, args: SpeakPageArgs): void {
       void speakNext();
     };
 
-    if (item.blobPromise) {
-      const blob = await item.blobPromise;
+    if (useKokoro) {
+      if (!isKokoroReady() && speechStatus.phase !== "failed") {
+        await warmReaderSpeech();
+      }
       if (generation !== speakGeneration) {
         return;
       }
-      if (blob) {
-        if (nextItem) {
-          prefetchKokoroItem(nextItem, generation);
+
+      prefetchKokoroItem(item, generation);
+
+      if (item.pcmPromise) {
+        const pcm = await item.pcmPromise;
+        item.pcmPromise = null;
+        if (generation !== speakGeneration) {
+          return;
         }
-        playWavBlob(
-          blob,
-          {
-            onEngine: args.onEngine,
-            onEnd: onChunkDone,
-            onError: args.onError,
-          },
-          generation,
-        );
-        return;
+        if (pcm) {
+          const nextItem = queue[currentIndex + 1];
+          // Prefetch next sentence only on non-iOS devices to keep iPhone RAM minimal.
+          if (nextItem && !isIosOrSafari()) {
+            prefetchKokoroItem(nextItem, generation);
+          }
+          await playPcmAudio(
+            pcm,
+            {
+              onEngine: args.onEngine,
+              onEnd: onChunkDone,
+              onError: args.onError,
+            },
+            generation,
+          );
+          return;
+        }
       }
     }
 
@@ -719,6 +888,9 @@ export function speakPageText(text: string, args: SpeakPageArgs): void {
         onError: args.onError,
       },
       generation,
+      useKokoro && speechStatus.phase === "failed"
+        ? speechStatus.detail
+        : undefined,
     );
   }
 

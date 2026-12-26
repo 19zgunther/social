@@ -38,17 +38,21 @@ import {
 } from "./eReaderPdf";
 import {
   pauseReaderSpeech,
+  resetKokoroFailure,
   resumeReaderSpeech,
   setReaderSpeechSpeed,
   speakPageText,
   stopReaderSpeech,
   subscribeReaderSpeechStatus,
+  unlockReaderAudio,
   type ReaderSpeechStatus,
+  type ReaderVoiceEngine,
 } from "./eReaderSpeech";
 
 const NIGHT_MODE_STORAGE_KEY = "ereader_night_mode";
 const FIT_MODE_STORAGE_KEY = "ereader_fit_mode";
 const TTS_SPEED_STORAGE_KEY = "ereader_tts_speed";
+const TTS_ENGINE_STORAGE_KEY = "ereader_tts_engine";
 const TTS_SPEED_OPTIONS = [0.85, 1, 1.15, 1.3, 1.5] as const;
 const PAGE_SAVE_DEBOUNCE_MS = 350;
 const RESIZE_DEBOUNCE_MS = 80;
@@ -93,6 +97,15 @@ function readStoredTtsSpeed(): number {
     : 1;
 }
 
+function readStoredTtsEngine(): ReaderVoiceEngine {
+  if (typeof window === "undefined") {
+    return "kokoro";
+  }
+  return window.localStorage.getItem(TTS_ENGINE_STORAGE_KEY) === "system"
+    ? "system"
+    : "kokoro";
+}
+
 export default function EReaderViewer({
   book,
   pdfUrl,
@@ -122,6 +135,7 @@ export default function EReaderViewer({
   const [ttsProgress, setTtsProgress] = useState<{ index: number; total: number } | null>(null);
   const [ttsError, setTtsError] = useState("");
   const [ttsSpeed, setTtsSpeed] = useState(readStoredTtsSpeed);
+  const [ttsEngine, setTtsEngine] = useState<ReaderVoiceEngine>(readStoredTtsEngine);
   const [speechStatus, setSpeechStatus] = useState<ReaderSpeechStatus>({
     phase: "idle",
     detail: "Ready",
@@ -453,60 +467,66 @@ export default function EReaderViewer({
     onClose();
   }, [flushPendingPageSave, onClose, stopTts]);
 
-  const handleStartReadPage = useCallback(async () => {
-    if (!pdfDoc) {
-      return;
-    }
-    const session = ttsSessionRef.current + 1;
-    ttsSessionRef.current = session;
-    setTtsError("");
-    setTtsProgress(null);
-    setTtsState("loading");
-
-    try {
-      const pageText = await extractPdfPageText(pdfDoc, currentPage);
-      if (ttsSessionRef.current !== session) {
+  const handleStartReadPage = useCallback(
+    async (engineOverride?: ReaderVoiceEngine) => {
+      if (!pdfDoc) {
         return;
       }
-      if (!pageText) {
+      unlockReaderAudio(true);
+      const targetEngine = engineOverride ?? ttsEngine;
+      const session = ttsSessionRef.current + 1;
+      ttsSessionRef.current = session;
+      setTtsError("");
+      setTtsProgress(null);
+      setTtsState("loading");
+
+      try {
+        const pageText = await extractPdfPageText(pdfDoc, currentPage);
+        if (ttsSessionRef.current !== session) {
+          return;
+        }
+        if (!pageText) {
+          setTtsState("idle");
+          setTtsError("No readable text found on this page.");
+          return;
+        }
+
+        setTtsState("playing");
+        speakPageText(pageText, {
+          speed: ttsSpeed,
+          preferredEngine: targetEngine,
+          onProgress: (index, total) => {
+            if (ttsSessionRef.current !== session) {
+              return;
+            }
+            setTtsProgress({ index, total });
+          },
+          onEnd: () => {
+            if (ttsSessionRef.current !== session) {
+              return;
+            }
+            setTtsState("idle");
+            setTtsProgress(null);
+          },
+          onError: (message) => {
+            if (ttsSessionRef.current !== session) {
+              return;
+            }
+            setTtsState("idle");
+            setTtsProgress(null);
+            setTtsError(message);
+          },
+        });
+      } catch {
+        if (ttsSessionRef.current !== session) {
+          return;
+        }
         setTtsState("idle");
-        setTtsError("No readable text found on this page.");
-        return;
+        setTtsError("Could not extract text from this page.");
       }
-
-      setTtsState("playing");
-      speakPageText(pageText, {
-        speed: ttsSpeed,
-        onProgress: (index, total) => {
-          if (ttsSessionRef.current !== session) {
-            return;
-          }
-          setTtsProgress({ index, total });
-        },
-        onEnd: () => {
-          if (ttsSessionRef.current !== session) {
-            return;
-          }
-          setTtsState("idle");
-          setTtsProgress(null);
-        },
-        onError: (message) => {
-          if (ttsSessionRef.current !== session) {
-            return;
-          }
-          setTtsState("idle");
-          setTtsProgress(null);
-          setTtsError(message);
-        },
-      });
-    } catch {
-      if (ttsSessionRef.current !== session) {
-        return;
-      }
-      setTtsState("idle");
-      setTtsError("Could not extract text from this page.");
-    }
-  }, [currentPage, pdfDoc, ttsSpeed]);
+    },
+    [currentPage, pdfDoc, ttsEngine, ttsSpeed],
+  );
 
   const handleToggleTts = useCallback(() => {
     if (ttsState === "idle") {
@@ -522,9 +542,28 @@ export default function EReaderViewer({
       setTtsState("paused");
       return;
     }
+    unlockReaderAudio();
     resumeReaderSpeech();
     setTtsState("playing");
   }, [handleStartReadPage, stopTts, ttsState]);
+
+  const effectiveTtsEngine: ReaderVoiceEngine =
+    ttsEngine === "kokoro" && speechStatus.phase === "failed"
+      ? "system"
+      : ttsEngine;
+
+  const handleToggleTtsEngine = useCallback(() => {
+    const next: ReaderVoiceEngine =
+      effectiveTtsEngine === "kokoro" ? "system" : "kokoro";
+    window.localStorage.setItem(TTS_ENGINE_STORAGE_KEY, next);
+    if (next === "kokoro") {
+      resetKokoroFailure();
+    }
+    setTtsEngine(next);
+    if (ttsState !== "idle") {
+      void handleStartReadPage(next);
+    }
+  }, [effectiveTtsEngine, handleStartReadPage, ttsState]);
 
   const handleCycleTtsSpeed = useCallback(() => {
     setTtsSpeed((previous) => {
@@ -820,27 +859,36 @@ export default function EReaderViewer({
                   <StopIcon className="h-3.5 w-3.5" />
                 </IconButton>
                 <span className="min-w-0 truncate text-xs text-muted">
-                  {ttsState === "loading" || speechStatus.phase === "loading"
+                  {ttsEngine === "kokoro" &&
+                  (ttsState === "loading" || speechStatus.phase === "loading")
                     ? speechStatus.detail
                     : ttsState === "paused"
                       ? `Paused${ttsProgress ? ` · ${ttsProgress.index}/${ttsProgress.total}` : ""}`
                       : `Reading${ttsProgress ? ` · ${ttsProgress.index}/${ttsProgress.total}` : ""}${
-                          speechStatus.lastSpokenEngine === "kokoro"
-                            ? " · Kokoro"
-                            : speechStatus.lastSpokenEngine === "system"
-                              ? " · System"
-                              : ""
+                          ttsEngine === "kokoro" && speechStatus.phase === "failed"
+                            ? ` · ${speechStatus.detail}`
+                            : ""
                         }`}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={handleCycleTtsSpeed}
-                className="shrink-0 rounded-lg border border-border bg-bg px-2 py-1 text-xs font-medium text-foreground transition hover:bg-border/40"
-                title="Change reading speed"
-              >
-                {ttsSpeed}x
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleToggleTtsEngine}
+                  className="shrink-0 rounded-lg border border-border bg-bg px-2 py-1 text-xs font-medium text-foreground transition hover:bg-border/40"
+                  title="Switch between Kokoro neural voice and System voice"
+                >
+                  {effectiveTtsEngine === "kokoro" ? "Kokoro" : "System"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCycleTtsSpeed}
+                  className="shrink-0 rounded-lg border border-border bg-bg px-2 py-1 text-xs font-medium text-foreground transition hover:bg-border/40"
+                  title="Change reading speed"
+                >
+                  {ttsSpeed}x
+                </button>
+              </div>
             </>
           )}
         </div>
