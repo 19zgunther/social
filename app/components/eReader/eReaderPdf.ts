@@ -1,13 +1,17 @@
 "use client";
 
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import {
+  deleteCachedImageBlob,
+  getImageBlob,
+  getImageUrlFromCache,
+  imageCache,
+  putCachedImageBlob,
+} from "@/app/lib/imageCache";
 
 export type PdfFitMode = "fit-width" | "fit-page";
 
-const PDF_CACHE_DB_NAME = "social_ereader_pdf_cache";
-const PDF_CACHE_DB_VERSION = 2;
-const PDF_CACHE_STORE = "pdfs";
-const PDF_THUMB_STORE = "thumbnails";
+const THUMB_KEY_PREFIX = "ereader-thumb:";
 const THUMB_TARGET_WIDTH_PX = 160;
 const MAX_CANVAS_PIXELS = 16_000_000;
 const MAX_FIT_WIDTH_PX = 860;
@@ -15,14 +19,8 @@ const CANVAS_GUTTER_PX = 16;
 
 type PdfJsModule = typeof import("pdfjs-dist");
 
-type CachedPdfRecord = {
-  pdf_id: string;
-  blob: Blob;
-  updated_at: number;
-};
-
 let pdfJsPromise: Promise<PdfJsModule> | null = null;
-let pdfDbPromise: Promise<IDBDatabase> | null = null;
+const inFlightThumbById = new Map<string, Promise<string | null>>();
 
 async function getPdfJs(): Promise<PdfJsModule> {
   if (!pdfJsPromise) {
@@ -34,127 +32,28 @@ async function getPdfJs(): Promise<PdfJsModule> {
   return pdfJsPromise;
 }
 
-function openPdfCacheDb(): Promise<IDBDatabase> {
-  if (pdfDbPromise) {
-    return pdfDbPromise;
-  }
-  pdfDbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = window.indexedDB.open(PDF_CACHE_DB_NAME, PDF_CACHE_DB_VERSION);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(PDF_CACHE_STORE)) {
-        db.createObjectStore(PDF_CACHE_STORE, { keyPath: "pdf_id" });
-      }
-      if (!db.objectStoreNames.contains(PDF_THUMB_STORE)) {
-        db.createObjectStore(PDF_THUMB_STORE, { keyPath: "pdf_id" });
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("Failed to open PDF cache DB."));
-  });
-  return pdfDbPromise;
+export function getCachedPdfThumbUrl(pdfId: string): string | undefined {
+  return getImageUrlFromCache(`${THUMB_KEY_PREFIX}${pdfId}`);
 }
 
-export async function readCachedPdfBlob(pdfId: string): Promise<Blob | null> {
-  if (typeof window === "undefined" || typeof window.indexedDB === "undefined") {
+export async function cacheUploadedPdfAssets(input: {
+  pdfId: string;
+  file: File;
+  thumbnailBlob: Blob | null;
+}): Promise<string | null> {
+  await putCachedImageBlob(input.pdfId, input.file);
+  if (!input.thumbnailBlob) {
     return null;
   }
-  try {
-    const db = await openPdfCacheDb();
-    return await new Promise<Blob | null>((resolve, reject) => {
-      const tx = db.transaction(PDF_CACHE_STORE, "readonly");
-      const request = tx.objectStore(PDF_CACHE_STORE).get(pdfId);
-      request.onsuccess = () => {
-        const record = request.result as CachedPdfRecord | undefined;
-        resolve(record?.blob ?? null);
-      };
-      request.onerror = () => reject(request.error ?? new Error("Failed to read cached PDF."));
-    });
-  } catch {
-    return null;
-  }
+  return putCachedImageBlob(`${THUMB_KEY_PREFIX}${input.pdfId}`, input.thumbnailBlob);
 }
 
-export async function cachePdfBlob(pdfId: string, blob: Blob): Promise<void> {
-  if (typeof window === "undefined" || typeof window.indexedDB === "undefined") {
-    return;
-  }
-  try {
-    const db = await openPdfCacheDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(PDF_CACHE_STORE, "readwrite");
-      tx.objectStore(PDF_CACHE_STORE).put({
-        pdf_id: pdfId,
-        blob,
-        updated_at: Date.now(),
-      } satisfies CachedPdfRecord);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("Failed to cache PDF."));
-    });
-  } catch {
-    // Best-effort cache; reading still works directly from S3 if IndexedDB fails.
-  }
-}
-
-export async function deleteCachedPdfBlob(pdfId: string): Promise<void> {
-  if (typeof window === "undefined" || typeof window.indexedDB === "undefined") {
-    return;
-  }
-  try {
-    const db = await openPdfCacheDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction([PDF_CACHE_STORE, PDF_THUMB_STORE], "readwrite");
-      tx.objectStore(PDF_CACHE_STORE).delete(pdfId);
-      tx.objectStore(PDF_THUMB_STORE).delete(pdfId);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("Failed to delete cached PDF."));
-    });
-  } catch {
-    // Ignore cleanup failures.
-  }
-}
-
-async function readCachedThumbBlob(pdfId: string): Promise<Blob | null> {
-  if (typeof window === "undefined" || typeof window.indexedDB === "undefined") {
-    return null;
-  }
-  try {
-    const db = await openPdfCacheDb();
-    return await new Promise<Blob | null>((resolve, reject) => {
-      const tx = db.transaction(PDF_THUMB_STORE, "readonly");
-      const request = tx.objectStore(PDF_THUMB_STORE).get(pdfId);
-      request.onsuccess = () => {
-        const record = request.result as CachedPdfRecord | undefined;
-        resolve(record?.blob ?? null);
-      };
-      request.onerror = () =>
-        reject(request.error ?? new Error("Failed to read cached PDF thumbnail."));
-    });
-  } catch {
-    return null;
-  }
-}
-
-export async function cachePdfThumbnailBlob(pdfId: string, blob: Blob): Promise<void> {
-  if (typeof window === "undefined" || typeof window.indexedDB === "undefined") {
-    return;
-  }
-  try {
-    const db = await openPdfCacheDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(PDF_THUMB_STORE, "readwrite");
-      tx.objectStore(PDF_THUMB_STORE).put({
-        pdf_id: pdfId,
-        blob,
-        updated_at: Date.now(),
-      } satisfies CachedPdfRecord);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () =>
-        reject(tx.error ?? new Error("Failed to cache PDF thumbnail."));
-    });
-  } catch {
-    // Best-effort cache.
-  }
+export async function deleteCachedPdfAssets(pdfId: string): Promise<void> {
+  inFlightThumbById.delete(pdfId);
+  await Promise.all([
+    deleteCachedImageBlob(pdfId),
+    deleteCachedImageBlob(`${THUMB_KEY_PREFIX}${pdfId}`),
+  ]);
 }
 
 async function renderFirstPageThumbnailBlob(
@@ -213,47 +112,64 @@ export async function inspectPdfUpload(file: File): Promise<{
   }
 }
 
-export async function getOrGeneratePdfThumbnail(input: {
+/**
+ * Returns a memoized object URL for page 1 of the PDF using the shared imageCache:
+ * memory memo -> IndexedDB thumbnail -> IndexedDB PDF -> single deduplicated S3 GET.
+ */
+export async function getOrGeneratePdfThumbnailUrl(input: {
   pdfId: string;
   pdfUrl?: string;
-  signal?: AbortSignal;
-}): Promise<Blob | null> {
-  const cachedThumb = await readCachedThumbBlob(input.pdfId);
-  if (cachedThumb) {
-    return cachedThumb;
+}): Promise<string | null> {
+  const thumbKey = `${THUMB_KEY_PREFIX}${input.pdfId}`;
+  const memo = getImageUrlFromCache(thumbKey);
+  if (memo) {
+    return memo;
   }
 
-  let pdfBlob = await readCachedPdfBlob(input.pdfId);
-  if (!pdfBlob) {
-    if (!input.pdfUrl) {
+  const existingInFlight = inFlightThumbById.get(input.pdfId);
+  if (existingInFlight) {
+    return existingInFlight;
+  }
+
+  async function loadOrGenerateThumb(): Promise<string | null> {
+    const cachedThumbUrl = await imageCache({
+      signedUrl: null,
+      imageId: thumbKey,
+    });
+    if (cachedThumbUrl) {
+      return cachedThumbUrl;
+    }
+
+    const pdfBlob = await getImageBlob({
+      signedUrl: input.pdfUrl ?? null,
+      imageId: input.pdfId,
+    });
+    if (!pdfBlob) {
       return null;
     }
-    const response = await fetch(input.pdfUrl, { signal: input.signal });
-    if (!response.ok) {
+
+    try {
+      const pdfjs = await getPdfJs();
+      const bytes = new Uint8Array(await pdfBlob.arrayBuffer());
+      const loadingTask = pdfjs.getDocument({ data: bytes });
+      const doc = await loadingTask.promise;
+      const thumbBlob = await renderFirstPageThumbnailBlob(doc);
+      await loadingTask.destroy();
+      if (!thumbBlob) {
+        return null;
+      }
+      return await putCachedImageBlob(thumbKey, thumbBlob);
+    } catch {
       return null;
     }
-    pdfBlob = await response.blob();
-    void cachePdfBlob(input.pdfId, pdfBlob);
   }
 
-  if (input.signal?.aborted) {
-    return null;
-  }
+  const task = loadOrGenerateThumb().finally(() => {
+    inFlightThumbById.delete(input.pdfId);
+  });
 
-  try {
-    const pdfjs = await getPdfJs();
-    const bytes = new Uint8Array(await pdfBlob.arrayBuffer());
-    const loadingTask = pdfjs.getDocument({ data: bytes });
-    const doc = await loadingTask.promise;
-    const thumbBlob = await renderFirstPageThumbnailBlob(doc);
-    await loadingTask.destroy();
-    if (thumbBlob) {
-      void cachePdfThumbnailBlob(input.pdfId, thumbBlob);
-    }
-    return thumbBlob;
-  } catch {
-    return null;
-  }
+  inFlightThumbById.set(input.pdfId, task);
+  return task;
 }
 
 export async function loadPdfDocument(input: {
@@ -261,20 +177,37 @@ export async function loadPdfDocument(input: {
   pdfUrl: string;
   signal?: AbortSignal;
 }): Promise<PDFDocumentProxy> {
-  let blob = await readCachedPdfBlob(input.pdfId);
+  const blob = await getImageBlob({
+    signedUrl: input.pdfUrl,
+    imageId: input.pdfId,
+  });
+  if (input.signal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
   if (!blob) {
-    const response = await fetch(input.pdfUrl, { signal: input.signal });
-    if (!response.ok) {
-      throw new Error(`Failed to download PDF (HTTP ${response.status}).`);
-    }
-    blob = await response.blob();
-    void cachePdfBlob(input.pdfId, blob);
+    throw new Error("Failed to download PDF.");
   }
 
   const pdfjs = await getPdfJs();
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const loadingTask = pdfjs.getDocument({ data: bytes });
-  return loadingTask.promise;
+  const doc = await loadingTask.promise;
+
+  // Populate thumbnail cache passively if missing (uses already-loaded doc, zero S3 GET).
+  const thumbKey = `${THUMB_KEY_PREFIX}${input.pdfId}`;
+  if (!getImageUrlFromCache(thumbKey)) {
+    void imageCache({ signedUrl: null, imageId: thumbKey }).then(async (existingUrl) => {
+      if (existingUrl) {
+        return;
+      }
+      const thumbBlob = await renderFirstPageThumbnailBlob(doc);
+      if (thumbBlob) {
+        await putCachedImageBlob(thumbKey, thumbBlob);
+      }
+    });
+  }
+
+  return doc;
 }
 
 export function isRenderCancelledError(error: unknown): boolean {

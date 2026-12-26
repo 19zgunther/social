@@ -181,6 +181,48 @@ export const imageCache = async ({
 };
 export const getImageUrlFromCache = (imageId: string): string | undefined => { return __imageURLCache.get(imageId); }
 
+export const putCachedImageBlob = async (imageId: string, blob: Blob): Promise<string> => {
+  if (typeof window !== "undefined" && typeof window.indexedDB !== "undefined") {
+    try {
+      await writeCachedBlob(imageId, blob);
+    } catch {
+      // Best-effort persistence; still return a usable in-memory object URL.
+    }
+  }
+  const existing = __imageURLCache.get(imageId);
+  if (existing) {
+    URL.revokeObjectURL(existing);
+  }
+  const url = URL.createObjectURL(blob);
+  __imageURLCache.set(imageId, url);
+  return url;
+};
+
+export const deleteCachedImageBlob = async (imageId: string): Promise<void> => {
+  const existing = __imageURLCache.get(imageId);
+  if (existing) {
+    URL.revokeObjectURL(existing);
+    __imageURLCache.delete(imageId);
+  }
+  inFlightByImageId.delete(imageId);
+
+  if (typeof window === "undefined" || typeof window.indexedDB === "undefined") {
+    return;
+  }
+
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      tx.objectStore(STORE_NAME).delete(imageId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("Failed to delete cached media."));
+    });
+  } catch {
+    // Ignore cleanup failures.
+  }
+};
+
 export const getImageBlob = async ({
   signedUrl = null,
   imageId,

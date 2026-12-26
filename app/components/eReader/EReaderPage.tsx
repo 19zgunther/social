@@ -32,10 +32,10 @@ import type {
   EReaderSignUploadResponse,
 } from "@/app/types/interfaces";
 import {
-  cachePdfBlob,
-  cachePdfThumbnailBlob,
-  deleteCachedPdfBlob,
-  getOrGeneratePdfThumbnail,
+  cacheUploadedPdfAssets,
+  deleteCachedPdfAssets,
+  getCachedPdfThumbUrl,
+  getOrGeneratePdfThumbnailUrl,
   inspectPdfUpload,
 } from "./eReaderPdf";
 import EReaderViewer from "./EReaderViewer";
@@ -109,30 +109,29 @@ export default function EReaderPage({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const thumbAttemptedRef = useRef<Set<string>>(new Set());
-  const thumbUrlsRef = useRef<Record<string, string>>({});
-  thumbUrlsRef.current = thumbUrls;
 
   useSwipeBackOverride(swipeBackOverrideRef, onBack, openSession === null);
 
   useEffect(() => {
-    return () => {
-      for (const url of Object.values(thumbUrlsRef.current)) {
-        URL.revokeObjectURL(url);
-      }
-    };
-  }, []);
+    const missing: EReaderBookItem[] = [];
+    const memoHits: Record<string, string> = {};
 
-  useEffect(() => {
-    const missing = books.filter(
-      (book) =>
-        !thumbUrlsRef.current[book.pdf_id] &&
-        !thumbAttemptedRef.current.has(book.pdf_id),
-    );
+    for (const book of books) {
+      const memoUrl = getCachedPdfThumbUrl(book.pdf_id);
+      if (memoUrl) {
+        memoHits[book.pdf_id] = memoUrl;
+      } else if (!thumbAttemptedRef.current.has(book.pdf_id)) {
+        missing.push(book);
+      }
+    }
+
+    if (Object.keys(memoHits).length > 0) {
+      setThumbUrls((previous) => ({ ...previous, ...memoHits }));
+    }
     if (missing.length === 0) {
       return;
     }
 
-    const abortController = new AbortController();
     let cancelled = false;
 
     const run = async () => {
@@ -140,26 +139,18 @@ export default function EReaderPage({
         if (cancelled) {
           return;
         }
-        const blob = await getOrGeneratePdfThumbnail({
+        const objectUrl = await getOrGeneratePdfThumbnailUrl({
           pdfId: book.pdf_id,
           pdfUrl: book.pdf_url,
-          signal: abortController.signal,
         });
         if (cancelled) {
           return;
         }
         thumbAttemptedRef.current.add(book.pdf_id);
-        if (!blob) {
+        if (!objectUrl) {
           continue;
         }
-        const objectUrl = URL.createObjectURL(blob);
-        setThumbUrls((previous) => {
-          const existing = previous[book.pdf_id];
-          if (existing) {
-            URL.revokeObjectURL(existing);
-          }
-          return { ...previous, [book.pdf_id]: objectUrl };
-        });
+        setThumbUrls((previous) => ({ ...previous, [book.pdf_id]: objectUrl }));
       }
     };
 
@@ -167,7 +158,6 @@ export default function EReaderPage({
 
     return () => {
       cancelled = true;
-      abortController.abort();
     };
   }, [books]);
 
@@ -263,10 +253,12 @@ export default function EReaderPage({
               "application/pdf",
             );
 
-            await cachePdfBlob(signPayload.pdf_id, file);
-            if (thumbnailBlob) {
-              await cachePdfThumbnailBlob(signPayload.pdf_id, thumbnailBlob);
-              const thumbUrl = URL.createObjectURL(thumbnailBlob);
+            const thumbUrl = await cacheUploadedPdfAssets({
+              pdfId: signPayload.pdf_id,
+              file,
+              thumbnailBlob,
+            });
+            if (thumbUrl) {
               thumbAttemptedRef.current.add(signPayload.pdf_id);
               setThumbUrls((previous) => ({
                 ...previous,
@@ -474,14 +466,12 @@ export default function EReaderPage({
       }
       const deletedBook = pendingDeleteBook;
       setBooks((previous) => previous.filter((item) => item.id !== deletedBook.id));
-      void deleteCachedPdfBlob(deletedBook.pdf_id);
+      void deleteCachedPdfAssets(deletedBook.pdf_id);
       thumbAttemptedRef.current.delete(deletedBook.pdf_id);
       setThumbUrls((previous) => {
-        const existing = previous[deletedBook.pdf_id];
-        if (!existing) {
+        if (!previous[deletedBook.pdf_id]) {
           return previous;
         }
-        URL.revokeObjectURL(existing);
         const next = { ...previous };
         delete next[deletedBook.pdf_id];
         return next;
