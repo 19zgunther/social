@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpDown,
+  AudioWaveform,
   Bell,
   BookOpen,
   Bot,
@@ -157,6 +158,8 @@ export const LogOutIcon = LogOut;
 export const ThemeIcon = Palette;
 /** Sheet music / notation */
 export const MusicIcon = Music2;
+/** Instrument tuner / pitch reference */
+export const TunerIcon = AudioWaveform;
 /** E-Reader / books */
 export const BookIcon = BookOpen;
 /** Upload file / PDF */

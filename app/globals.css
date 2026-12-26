@@ -1930,6 +1930,20 @@ button:hover .nav-rgb-icon:not(.nav-rgb-icon-active) {
   animation: blur-options-list-in 0.18s ease-out both;
 }
 
+@keyframes tuner-repeat-bar {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.tuner-repeat-bar {
+  transform-origin: left center;
+  animation: tuner-repeat-bar 5s linear both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .emoji-picker-backdrop-in,
   .emoji-picker-backdrop-out,
@@ -1937,7 +1951,8 @@ button:hover .nav-rgb-icon:not(.nav-rgb-icon-active) {
   .emoji-picker-panel-out,
   .create-post-preview-in,
   .blur-options-list-in,
-  .attach-menu-in {
+  .attach-menu-in,
+  .tuner-repeat-bar {
     animation: none;
   }
 }

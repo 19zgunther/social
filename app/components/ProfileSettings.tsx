@@ -13,6 +13,7 @@ import {
   DevAccountsIcon,
   WorkoutsIcon,
   MusicIcon,
+  TunerIcon,
   BookIcon,
   type LucideIcon,
 } from "@/app/components/Icons";
@@ -21,6 +22,7 @@ import BackButton from "@/app/components/utils/BackButton";
 import { useSwipeBackOverride } from "@/app/components/utils/useTabNavigation";
 import EditBot from "@/app/components/bots/EditBot";
 import SheetMusicPage from "@/app/components/sheetMusic/SheetMusicPage";
+import TunerPage from "@/app/components/TunerPage";
 import EReaderPage from "@/app/components/eReader/EReaderPage";
 import DevAccountSwitcher, {
   shouldShowDevAccountSwitcher,
@@ -74,6 +76,7 @@ type SettingsView =
   | "edit_bot"
   | "dev_account_switcher"
   | "sheet_music"
+  | "tuner"
   | "e_reader";
 
 type ProfileSettingsProps = {
@@ -83,6 +86,7 @@ type ProfileSettingsProps = {
   onLogout: () => void;
   swipeBackOverrideRef: MutableRefObject<(() => void) | null>;
   openEReaderSignal?: number;
+  isActive?: boolean;
 };
 
 const SETTINGS_MENU_ITEMS: {
@@ -95,6 +99,7 @@ const SETTINGS_MENU_ITEMS: {
   { view: "notifications", label: "Notifications", icon: NotificationsIcon },
   { view: "storage", label: "Storage", icon: StorageIcon },
   { view: "sheet_music", label: "Sheet Music", icon: MusicIcon },
+  { view: "tuner", label: "Tuner", icon: TunerIcon },
   { view: "e_reader", label: "E-Reader", icon: BookIcon },
   { view: "debug", label: "Debug", icon: DebugIcon },
 ];
@@ -115,6 +120,7 @@ export default function ProfileSettings({
   onLogout,
   swipeBackOverrideRef,
   openEReaderSignal = 0,
+  isActive = true,
 }: ProfileSettingsProps) {
   const [settingsView, setSettingsView] = useState<SettingsView>("root");
 
@@ -168,6 +174,7 @@ export default function ProfileSettings({
     settingsView !== "root" &&
       settingsView !== "edit_bot" &&
       settingsView !== "sheet_music" &&
+      settingsView !== "tuner" &&
       settingsView !== "e_reader",
   );
 
@@ -533,6 +540,18 @@ export default function ProfileSettings({
           setSettingsView("root");
         }}
         swipeBackOverrideRef={swipeBackOverrideRef}
+      />
+    );
+  }
+
+  if (settingsView === "tuner") {
+    return (
+      <TunerPage
+        onBack={() => {
+          setSettingsView("root");
+        }}
+        swipeBackOverrideRef={swipeBackOverrideRef}
+        isActive={isActive}
       />
     );
   }

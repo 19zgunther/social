@@ -639,6 +639,7 @@ export default function Home() {
               onLogout={onLogout}
               swipeBackOverrideRef={swipeBackOverrideRef}
               openEReaderSignal={openEReaderSignal}
+              isActive={activeTab === "profile_settings"}
             />
           </div>
 
