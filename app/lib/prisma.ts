@@ -32,7 +32,7 @@ const globalForPrisma = globalThis as unknown as {
 const pgPool = globalForPrisma.pgPool ?? createPgPool();
 
 function prismaClientHasGeneratedModels(client: PrismaClientInstance): boolean {
-  return "custom_workout_exercises" in client;
+  return "custom_workout_exercises" in client && "e_reader_books" in client;
 }
 
 const cachedPrisma = globalForPrisma.prisma;

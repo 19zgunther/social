@@ -1431,3 +1431,34 @@ export type WorkoutsShowTabRequest = {
 export type WorkoutsShowTabResponse = {
   show_workouts_tab: boolean;
 };
+
+export type EReaderBookItem = {
+  id: string;
+  title: string;
+  pdf_id: string;
+  current_page: number;
+  total_pages: number | null;
+  created_at: string;
+  updated_at: string;
+  last_opened_at: string;
+  last_read_at: string | null;
+  pdf_url?: string;
+};
+
+export type EReaderBooksListResponse = {
+  books: EReaderBookItem[];
+};
+
+export type EReaderSignUploadResponse = {
+  pdf_id: string;
+  signed_upload_url: string;
+};
+
+export type EReaderBookResponse = {
+  book: EReaderBookItem;
+};
+
+export type EReaderOpenBookResponse = {
+  book: EReaderBookItem;
+  pdf_url: string;
+};

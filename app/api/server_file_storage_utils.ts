@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -141,6 +142,20 @@ const isS3NotFoundError = (error: unknown): boolean => {
     return true;
   }
   return named.$metadata?.httpStatusCode === 404;
+};
+
+/** Best-effort delete for `{userId}/{imageId}` in the S3 bucket. */
+export const deleteMainBucketUserObject = async (input: {
+  userId: string;
+  imageId: string;
+}): Promise<void> => {
+  const objectPath = buildMainBucketObjectPath(input.userId, input.imageId);
+  await getS3Client().send(
+    new DeleteObjectCommand({
+      Bucket: getS3BucketName(),
+      Key: objectPath,
+    }),
+  );
 };
 
 /** True when `{userId}/{imageId}` exists in the S3 bucket (caller-owned user path). */

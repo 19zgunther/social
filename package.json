@@ -4,11 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "prisma generate && next dev -p 4000",
-    "build": "prisma generate && next build",
+    "build": "prisma generate && node scripts/copy-kokoro-runtime-assets.mjs && next build",
+    "postinstall": "node scripts/copy-kokoro-runtime-assets.mjs",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "copy-kokoro-assets": "node scripts/copy-kokoro-runtime-assets.mjs",
     "migrate:post-media": "tsx scripts/migratePostMediaFromLegacy.ts"
   },
   "dependencies": {
@@ -19,9 +21,11 @@
     "@supabase/supabase-js": "^2.100.0",
     "clsx": "^2.1.1",
     "emojilib": "^4.0.2",
+    "kokoro-js": "^1.2.1",
     "lucide-react": "^0.577.0",
     "next": "^16.5.3",
     "openai": "^7.38.0",
+    "pdfjs-dist": "^6.5.438",
     "pg": "^8.20.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",

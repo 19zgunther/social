@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUpDown,
   Bell,
+  BookOpen,
   Bot,
   Brush,
   Bug,
@@ -38,12 +39,16 @@ import {
   ListChecks,
   Lock,
   LogOut,
+  Maximize2,
   MessageCircle,
   MessageCirclePlus,
   MessageSquare,
+  Moon,
   MoreHorizontal,
+  MoveHorizontal,
   Music2,
   Palette,
+  Pause,
   Pencil,
   PhoneOff,
   Pin,
@@ -63,6 +68,7 @@ import {
   Trash2,
   Trophy,
   Undo2,
+  Upload,
   Users,
   Video,
   Volume2,
@@ -117,6 +123,10 @@ export const PollIcon = ListChecks;
 export const TierListIcon = LayoutList;
 /** Play media */
 export const PlayIcon = Play;
+/** Pause media / speech */
+export const PauseIcon = Pause;
+/** Stop media / speech */
+export const StopIcon = Square;
 /** Games / gamepad */
 export const GamepadIcon = Gamepad2;
 /** High scores / achievements */
@@ -147,6 +157,16 @@ export const LogOutIcon = LogOut;
 export const ThemeIcon = Palette;
 /** Sheet music / notation */
 export const MusicIcon = Music2;
+/** E-Reader / books */
+export const BookIcon = BookOpen;
+/** Upload file / PDF */
+export const UploadIcon = Upload;
+/** Fit PDF page to viewport */
+export const FitPageIcon = Maximize2;
+/** Fit PDF page to width */
+export const FitWidthIcon = MoveHorizontal;
+/** Night / dark reading mode */
+export const NightModeIcon = Moon;
 /** Audible metronome / volume on */
 export const VolumeOnIcon = Volume2;
 /** Silent metronome / muted */

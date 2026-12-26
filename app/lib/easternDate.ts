@@ -58,3 +58,29 @@ export function easternHour(now: Date = new Date()): number {
   const hour = Number.parseInt(hourPart ?? "0", 10);
   return hour === 24 ? 0 : hour;
 }
+
+const WEEKDAY_INDEX: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+/** Day of week in America/New_York: 0 = Sunday … 6 = Saturday. */
+export function easternWeekday(now: Date = new Date()): number {
+  const short = new Intl.DateTimeFormat("en-US", {
+    timeZone: ET,
+    weekday: "short",
+  }).format(now);
+  return WEEKDAY_INDEX[short] ?? 0;
+}
+
+/** Whole calendar-day difference between two YYYY-MM-DD strings (`to - from`). */
+export function easternCalendarDayDiff(fromDateStr: string, toDateStr: string): number {
+  const fromMs = dateStringToDate(fromDateStr).getTime();
+  const toMs = dateStringToDate(toDateStr).getTime();
+  return Math.round((toMs - fromMs) / 86_400_000);
+}

@@ -28,12 +28,14 @@ const parseDeepLinkFromLocation = (): {
     threadId: string | null;
     eventId: string | null;
     openCreatePost: boolean;
+    openEReader: boolean;
 } => {
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get("tab");
     const threadIdParam = params.get("thread_id");
     const eventIdParam = params.get("event_id");
     const openCreatePost = tabParam === "create_post";
+    const openEReader = tabParam === "e_reader";
     let tab: AppTab | null =
         tabParam === "feed" ||
             tabParam === "messages" ||
@@ -52,6 +54,9 @@ const parseDeepLinkFromLocation = (): {
     if (openCreatePost) {
         tab = "profile";
     }
+    if (openEReader) {
+        tab = "profile_settings";
+    }
     if (!tab && eventIdParam?.trim()) {
         tab = "events";
     }
@@ -64,6 +69,7 @@ const parseDeepLinkFromLocation = (): {
         threadId: threadIdParam?.trim() || null,
         eventId: eventIdParam?.trim() || null,
         openCreatePost,
+        openEReader,
     };
 };
 

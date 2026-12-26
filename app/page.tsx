@@ -99,6 +99,7 @@ export default function Home() {
   const [eventsRefreshNonce, setEventsRefreshNonce] = useState(0); // events tab hidden; nonce kept for thread_event delete refresh
   const [messagesListRefreshNonce, setMessagesListRefreshNonce] = useState(0);
   const [profileReloadSignal, setProfileReloadSignal] = useState(0);
+  const [openEReaderSignal, setOpenEReaderSignal] = useState(0);
   const {
     isPresented: isCreatePostPresented,
     isClosing: isCreatePostClosing,
@@ -270,6 +271,9 @@ export default function Home() {
       }
       if (deepLink.openCreatePost) {
         openCreatePost();
+      }
+      if (deepLink.openEReader) {
+        setOpenEReaderSignal((previous) => previous + 1);
       }
       if (deepLink.threadId) {
         setPendingDeepLinkThreadId(deepLink.threadId);
@@ -634,6 +638,7 @@ export default function Home() {
               onBack={() => goToTab("profile", { mode: "uncover" })}
               onLogout={onLogout}
               swipeBackOverrideRef={swipeBackOverrideRef}
+              openEReaderSignal={openEReaderSignal}
             />
           </div>
 
