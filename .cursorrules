@@ -1,3 +1,8 @@
+# About
+- This is a Progressive Web App (PWA)
+- Likely using Safari for iOS, and Chrome for Android.
+- It's meant for me to interact with my friends, have games, and misc other apps that are useful.
+
 ## Misc rules
 - Avoid using 'any'
 - Avoid adding short helper functions if they're only used in 1 place

@@ -22,6 +22,10 @@ type TunerPageProps = {
   isActive?: boolean;
 };
 
+type AudioSessionNavigator = Navigator & {
+  audioSession?: { type: string };
+};
+
 const REPEAT_INTERVAL_MS = 5000;
 const NOTE_DECAY_SEC = 3.8;
 const OCTAVES = [2, 3, 4, 5] as const;
@@ -236,8 +240,14 @@ export default function TunerPage({
   const repeatTimerRef = useRef<number | null>(null);
   const activeNoteRef = useRef<TunerNote | null>(null);
   const toneModeRef = useRef<ToneMode>("piano");
+  const silentAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const stopAudioOnly = useCallback(() => {
+    const { audioSession } = navigator as AudioSessionNavigator;
+    if (audioSession?.type === "playback") {
+      audioSession.type = "auto";
+    }
+    silentAudioRef.current?.pause();
     if (repeatTimerRef.current !== null) {
       window.clearInterval(repeatTimerRef.current);
       repeatTimerRef.current = null;
@@ -292,6 +302,49 @@ export default function TunerPage({
       }
       activeNoteRef.current = note;
       setActiveNote(note);
+
+      // iOS mutes Web Audio in silent mode unless the session is media playback.
+      const { audioSession } = navigator as AudioSessionNavigator;
+      if (audioSession) {
+        try {
+          audioSession.type = "playback";
+        } catch {
+          // Keep the default session if this type is unsupported.
+        }
+      } else if (
+        /iP(hone|od|ad)/i.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+      ) {
+        // Older iOS: a looping silent media element switches the session to playback.
+        if (!silentAudioRef.current) {
+          const sampleRate = 8000;
+          const dataSize = sampleRate * 2;
+          const wav = new DataView(new ArrayBuffer(44 + dataSize));
+          wav.setUint32(0, 0x52494646); // "RIFF"
+          wav.setUint32(4, 36 + dataSize, true);
+          wav.setUint32(8, 0x57415645); // "WAVE"
+          wav.setUint32(12, 0x666d7420); // "fmt "
+          wav.setUint32(16, 16, true);
+          wav.setUint16(20, 1, true); // PCM
+          wav.setUint16(22, 1, true); // mono
+          wav.setUint32(24, sampleRate, true);
+          wav.setUint32(28, sampleRate * 2, true);
+          wav.setUint16(32, 2, true);
+          wav.setUint16(34, 16, true);
+          wav.setUint32(36, 0x64617461); // "data"
+          wav.setUint32(40, dataSize, true);
+
+          const silentAudio = document.createElement("audio");
+          silentAudio.setAttribute("playsinline", "");
+          silentAudio.loop = true;
+          silentAudio.src = URL.createObjectURL(
+            new Blob([wav.buffer], { type: "audio/wav" }),
+          );
+          silentAudioRef.current = silentAudio;
+        }
+        void silentAudioRef.current.play().catch(() => undefined);
+      }
+
       triggerStrike(note, mode);
 
       repeatTimerRef.current = window.setInterval(() => {
@@ -352,6 +405,10 @@ export default function TunerPage({
   useEffect(() => {
     return () => {
       stopAudioOnly();
+      if (silentAudioRef.current) {
+        URL.revokeObjectURL(silentAudioRef.current.src);
+        silentAudioRef.current = null;
+      }
       const ctx = audioCtxRef.current;
       audioCtxRef.current = null;
       if (ctx && ctx.state !== "closed") {
